@@ -49,7 +49,7 @@ jobs:
           fi
 
       - name: Checkout the release tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           ref: v${{ needs.release.outputs.version }}
           fetch-depth: 0
@@ -64,8 +64,8 @@ jobs:
             ~/.cache/go-build
           cache-key-files: '**/go.sum'
 
-      - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4
 
       # Adds the archives, SBOMs and signature to the release semantic-release created
       # and pushes the cask to the Homebrew tap
