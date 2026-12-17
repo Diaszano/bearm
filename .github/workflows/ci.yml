@@ -2,13 +2,52 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
+# Job ids double as the check names a "main" ruleset requires (pr-checks, quality);
+# renaming them, or giving them a `name:`, changes the names the ruleset has to require
 jobs:
+  pr-checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Validate branch name, PR title and commits
+        uses: Diaszano/workflows/actions/pr-checks@v2
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup project
+        uses: Diaszano/workflows/actions/setup@v2
+        with:
+          install: go mod download
+          cache-paths: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          cache-key-files: '**/go.sum'
+
+      # The same task runs locally: fmt-check, lint and test of mise.toml
+      - name: Format, lint and test
+        run: mise run ci
+
+  # The oldest supported Go and the newest one, so this job keeps setup-go and not mise
   test:
     strategy:
       fail-fast: false
@@ -17,7 +56,7 @@ jobs:
         go: ["1.27.3", "stable"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
         with:
           go-version: ${{ matrix.go }}
@@ -28,65 +67,57 @@ jobs:
       - run: go test ./...
       - run: go test -race ./...
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
-        with:
-          go-version: stable
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-      - run: |
-          go tool -modfile=tools/go.mod golangci-lint fmt --diff ./...
-          go tool -modfile=tools/go.mod golangci-lint run ./...
-
   snapshot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          tools: go
+          install: go mod download
+          cache-paths: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          cache-key-files: '**/go.sum'
       - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0
       - run: go tool -modfile=tools/go.mod goreleaser release --snapshot --clean --skip=sign
 
   linux-backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
+          tools: go
+          install: go mod download
+          cache-paths: ~/go/pkg/mod
+          cache-key-files: go.sum
       - run: go test -race ./internal/trash/linux -count=10
 
   darwin-backend:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
+          tools: go
+          install: go mod download
+          cache-paths: ~/go/pkg/mod
+          cache-key-files: go.sum
       - run: go test -race ./internal/trash/darwin -count=10
 
   fuzz-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
+          tools: go
+          install: go mod download
+          cache-paths: ~/go/pkg/mod
+          cache-key-files: go.sum
       - run: go test ./internal/cli -fuzz=FuzzParseCompatibility -fuzztime=20s
       - run: go test ./internal/cli -fuzz=FuzzParseNative -fuzztime=20s
       - run: go test ./internal/planner -fuzz=FuzzSafetyPolicyCheck -fuzztime=20s
@@ -94,11 +125,13 @@ jobs:
   benchmarks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
+          tools: go
+          install: go mod download
+          cache-paths: ~/go/pkg/mod
+          cache-key-files: go.sum
       - run: go test ./internal/cli ./internal/journal -run '^$' -bench . -benchmem
 
   acceptance:
@@ -108,12 +141,14 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7
+      - uses: Diaszano/workflows/actions/setup@v2
         with:
-          go-version: stable
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          tools: go
+          install: go mod download
+          cache-paths: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/Library/Caches/go-build
+          cache-key-files: '**/go.sum'
       - run: ./scripts/acceptance.sh

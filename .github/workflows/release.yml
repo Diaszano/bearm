@@ -2,47 +2,93 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
+    uses: Diaszano/workflows/.github/workflows/release.yml@v2
+    with:
+      tools: go
+      install: go mod download
+      verify: >-
+        go mod verify &&
+        test -z "$(gofmt -l .)" &&
+        go vet ./... &&
+        go test ./... &&
+        go test -race ./... &&
+        go tool -modfile=tools/go.mod govulncheck ./...
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  goreleaser:
+    name: GoReleaser
+    needs: release
+    if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
       HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
-        with:
-          go-version: stable
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
       - name: Require Homebrew tap credentials
         run: |
           if [ -z "$HOMEBREW_TAP_GITHUB_TOKEN" ]; then
             echo "::error::HOMEBREW_TAP_GITHUB_TOKEN is required to publish the Homebrew cask"
             exit 1
           fi
-      - name: Verify
-        run: |
-          go mod verify
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
-          go test -race ./...
-          go tool -modfile=tools/go.mod govulncheck ./...
+
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.release.outputs.version }}
+          fetch-depth: 0
+
+      - name: Setup project
+        uses: Diaszano/workflows/actions/setup@v2
+        with:
+          tools: go
+          install: go mod download
+          cache-paths: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          cache-key-files: '**/go.sum'
+
       - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4
-      - run: go tool -modfile=tools/go.mod goreleaser release --clean
+
+      # Adds the archives, SBOMs and signature to the release semantic-release created
+      # and pushes the cask to the Homebrew tap
+      - name: Build and publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+        run: go tool -modfile=tools/go.mod goreleaser release --clean
+
+      # Checks that used to run by hand in the release-readiness workflow
+      - name: Verify artifact inventory
+        run: ./scripts/verify-release-artifacts.sh dist
+
+      - name: Verify checksum signature
+        run: |
+          checksum_path="$(
+            jq -er '.[] | select(.type == "Checksum") | .path' dist/artifacts.json
+          )"
+          signature_path="$(
+            jq -er '.[] | select(.type == "Signature") | .path' dist/artifacts.json
+          )"
+          cosign verify-blob "$checksum_path" \
+            --bundle "$signature_path" \
+            --certificate-identity \
+              "https://github.com/Diaszano/bearm/.github/workflows/release.yml@refs/heads/main" \
+            --certificate-oidc-issuer \
+              "https://token.actions.githubusercontent.com"
