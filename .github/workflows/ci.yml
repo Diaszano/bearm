@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
       - name: Setup project
         uses: Diaszano/workflows/actions/setup@v2
@@ -56,8 +56,8 @@ jobs:
         go: ["1.27.3", "stable"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: ${{ matrix.go }}
           cache: true
@@ -70,7 +70,7 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - uses: Diaszano/workflows/actions/setup@v2
@@ -81,13 +81,13 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           cache-key-files: '**/go.sum'
-      - uses: anchore/sbom-action/download-syft@e22c389904149dbc22b58101806040fa8d37a610  # v0
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
       - run: go tool -modfile=tools/go.mod goreleaser release --snapshot --clean --skip=sign
 
   linux-backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: Diaszano/workflows/actions/setup@v2
         with:
           tools: go
@@ -99,7 +99,7 @@ jobs:
   darwin-backend:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: Diaszano/workflows/actions/setup@v2
         with:
           tools: go
@@ -111,7 +111,7 @@ jobs:
   fuzz-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: Diaszano/workflows/actions/setup@v2
         with:
           tools: go
@@ -125,7 +125,7 @@ jobs:
   benchmarks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: Diaszano/workflows/actions/setup@v2
         with:
           tools: go
@@ -141,7 +141,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: Diaszano/workflows/actions/setup@v2
         with:
           tools: go
