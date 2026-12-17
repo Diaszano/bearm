@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.2](https://github.com/Diaszano/bearm/compare/v1.0.1...v1.0.2) (2026-12-17)
+
+### Bug Fixes
+
+* **deps:** bump golang.org/x/sys from 0.35.0 to 0.51.0 in the dependencies group ([#25](https://github.com/Diaszano/bearm/issues/25)) ([a3b5716](https://github.com/Diaszano/bearm/commit/a3b57169b6af5c0ce5f0585909fecd7807b45bed))
+
 ## [1.0.1](https://github.com/Diaszano/bearm/compare/v1.0.0...v1.0.1) (2026-12-17)
 
 ### Bug Fixes
