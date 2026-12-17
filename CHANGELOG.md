@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1](https://github.com/Diaszano/bearm/compare/v1.0.0...v1.0.1) (2026-12-17)
+
+### Bug Fixes
+
+* **ci:** handle non-ancestor base ref gracefully in commit verification ([7d4059e](https://github.com/Diaszano/bearm/commit/7d4059ec7f3e8b801f39bc41f4f460612a32c487))
+
 All notable changes to Bearm are documented in this file.
 
 The format is based on Keep a Changelog, and the project follows Semantic
