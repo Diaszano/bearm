@@ -50,6 +50,8 @@ sboms:
 
 release:
   prerelease: auto
+  # The release already exists when GoReleaser runs: keep its notes, add the artifacts
+  mode: keep-existing
 
 source:
   enabled: true
@@ -85,5 +87,6 @@ homebrew_casks:
       - man/bearm.1
       - man/bearm.pt-BR.1
 
+# semantic-release writes the notes and CHANGELOG.md
 changelog:
-  use: github-native
+  disable: true
