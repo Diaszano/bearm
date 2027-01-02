@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0](https://github.com/Diaszano/bearm/compare/v1.0.2...v1.1.0) (2027-01-02)
+
+### Features
+
+* harden safety, recovery, and CLI compatibility with macOS Finder Put Back ([#30](https://github.com/Diaszano/bearm/issues/30)) ([ee9d50e](https://github.com/Diaszano/bearm/commit/ee9d50e26874ea85f58b9809bd40fbde50c5c65e))
+
 ## [1.0.2](https://github.com/Diaszano/bearm/compare/v1.0.1...v1.0.2) (2026-12-17)
 
 ### Bug Fixes
