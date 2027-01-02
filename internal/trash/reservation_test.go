@@ -233,4 +233,3 @@ func TestReserveNameUsesFallbackTokenAfterLinearWindow(t *testing.T) {
 		t.Fatalf("TargetPath base = %q, want %q", got, want)
 	}
 }
-

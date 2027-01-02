@@ -39,6 +39,7 @@ func TestAllMessagesTranslated(t *testing.T) {
 		i18n.MessageOverwriteRejected,
 		i18n.MessageDoctorClean,
 		i18n.MessagePurgeConfirm,
+		i18n.MessageInvalidPatterns,
 	}
 
 	for _, lang := range []i18n.Language{i18n.LanguagePTBR, i18n.LanguageEN} {

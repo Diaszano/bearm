@@ -665,3 +665,38 @@ func TestRunListFiltersByOperationID(t *testing.T) {
 	}
 }
 
+func TestRunDoctorDetectsOrphanInConfiguredCustomTrash(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	customTrash := filepath.Join(root, "custom-trash")
+	filesDir := filepath.Join(customTrash, "files")
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	orphan := filepath.Join(filesDir, "orphan.txt")
+	if err := os.WriteFile(orphan, []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := journal.New(filepath.Join(root, "journal.jsonl"), time.Now)
+	cfg := config.Default()
+	cfg.Trash.CustomPath = customTrash
+
+	var stdout, stderr bytes.Buffer
+	instance := NewWithDependencies(
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		buildinfo.Current(),
+		Dependencies{Repository: repo, Config: cfg},
+	)
+
+	code := instance.Run(context.Background(), []string{"bearm", "doctor"})
+	if code != 1 {
+		t.Fatalf("Run() code = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "orphan-trash-item") || !strings.Contains(stdout.String(), orphan) {
+		t.Fatalf("stdout = %q, want orphan-trash-item for %q", stdout.String(), orphan)
+	}
+}

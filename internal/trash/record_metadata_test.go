@@ -125,4 +125,3 @@ func TestRemoveRecordMetadataAllowsSymlinkAboveTrashRoot(t *testing.T) {
 		t.Fatalf("sidecar should be deleted, got err = %v", err)
 	}
 }
-

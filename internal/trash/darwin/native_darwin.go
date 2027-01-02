@@ -24,16 +24,16 @@ var (
 	clsNSURL           objc.Class
 	clsNSFileManager   objc.Class
 
-	selAlloc              objc.SEL
-	selInit               objc.SEL
-	selDrain              objc.SEL
-	selStringWithUTF8     objc.SEL
-	selFileURLWithPath    objc.SEL
-	selDefaultManager     objc.SEL
-	selTrashItemAtURL     objc.SEL
-	selPath               objc.SEL
-	selUTF8String         objc.SEL
-	selLocalizedDesc      objc.SEL
+	selAlloc           objc.SEL
+	selInit            objc.SEL
+	selDrain           objc.SEL
+	selStringWithUTF8  objc.SEL
+	selFileURLWithPath objc.SEL
+	selDefaultManager  objc.SEL
+	selTrashItemAtURL  objc.SEL
+	selPath            objc.SEL
+	selUTF8String      objc.SEL
+	selLocalizedDesc   objc.SEL
 )
 
 func initFoundation() error {

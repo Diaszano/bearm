@@ -156,4 +156,3 @@ func TestCustomBackendMoveRejectsEmptyOperationID(t *testing.T) {
 		t.Fatalf("source should remain when operationID is empty, got err = %v", err)
 	}
 }
-

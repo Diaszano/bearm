@@ -103,6 +103,12 @@ func TestJXARunnerClassifiesTCCError1743AndHeadlessErrors(t *testing.T) {
 			wantTCC:         false,
 			wantUnavailable: false,
 		},
+		{
+			name:            "stderr no such file or directory is not unavailable",
+			stderr:          "execution error: no such file or directory",
+			wantTCC:         false,
+			wantUnavailable: false,
+		},
 	}
 
 	for _, tc := range cases {

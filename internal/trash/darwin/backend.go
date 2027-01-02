@@ -348,8 +348,17 @@ func (b *Backend) recordMovedItem(
 		if metadata, merr := trash.RenderMetadata(target.AbsolutePath, deletedAt); merr == nil {
 			sidecarPath := filepath.Join(destination.InfoDir, filepath.Base(trashedPath)+".json")
 			if err := os.MkdirAll(destination.InfoDir, 0o700); err == nil {
-				if err := os.WriteFile(sidecarPath, metadata, 0o600); err != nil {
+				file, err := os.OpenFile(sidecarPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+				if err != nil {
 					b.debugf("darwin trash: best-effort sidecar write failed for %q: %v", sidecarPath, err)
+				} else {
+					_, writeErr := file.Write(metadata)
+					closeErr := file.Close()
+					if writeErr != nil {
+						b.debugf("darwin trash: best-effort sidecar write failed for %q: %v", sidecarPath, writeErr)
+					} else if closeErr != nil {
+						b.debugf("darwin trash: best-effort sidecar close failed for %q: %v", sidecarPath, closeErr)
+					}
 				}
 			}
 		}
@@ -377,10 +386,27 @@ func verifyTrashedMove(sourcePath, trashedPath, trashRoot string) error {
 	if _, err := os.Lstat(trashedPath); err != nil {
 		return fmt.Errorf("verify trashed destination %q: %w", trashedPath, err)
 	}
-	if trashRoot != "" && !pathutil.IsEqualOrDescendant(trashedPath, trashRoot) {
+	if trashRoot != "" && !isTrashedWithinRoot(trashedPath, trashRoot) {
 		return fmt.Errorf("trashed destination %q is outside resolved trash root %q", trashedPath, trashRoot)
 	}
 	return nil
+}
+
+func isTrashedWithinRoot(trashedPath, trashRoot string) bool {
+	if pathutil.IsEqualOrDescendant(trashedPath, trashRoot) {
+		return true
+	}
+	canonTrashed := trashedPath
+	if resolved, err := pathutil.CanonicalizeKeepFinalSymlink(trashedPath); err == nil {
+		canonTrashed = resolved
+	}
+	canonRoot := trashRoot
+	if resolved, err := pathutil.CanonicalizeKeepFinalSymlink(trashRoot); err == nil {
+		canonRoot = resolved
+	}
+	return pathutil.IsEqualOrDescendant(canonTrashed, trashRoot) ||
+		pathutil.IsEqualOrDescendant(trashedPath, canonRoot) ||
+		pathutil.IsEqualOrDescendant(canonTrashed, canonRoot)
 }
 
 func (b *Backend) debugf(format string, args ...any) {

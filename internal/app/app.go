@@ -489,7 +489,10 @@ func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest, catalog 
 		return renderNativeResults(a.out, a.err, results)
 	}
 
-	findings, err := restore.Check(ctx, a.dependencies.Repository)
+	opts := restore.DoctorOptions{
+		TrashRoots: a.doctorTrashRoots(ctx),
+	}
+	findings, err := restore.CheckWithOptions(ctx, a.dependencies.Repository, opts)
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
@@ -513,6 +516,75 @@ func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest, catalog 
 		return 1
 	}
 	return 0
+}
+
+func (a *App) doctorTrashRoots(ctx context.Context) []restore.TrashScanRoot {
+	var roots []restore.TrashScanRoot
+	seen := make(map[string]struct{})
+	addRoot := func(root restore.TrashScanRoot) {
+		if root.Root == "" {
+			return
+		}
+		clean := filepath.Clean(root.Root)
+		if _, exists := seen[clean]; exists {
+			return
+		}
+		seen[clean] = struct{}{}
+		root.Root = clean
+		roots = append(roots, root)
+	}
+
+	if a.dependencies.Config.Trash.CustomPath != "" {
+		customRoot := filepath.Clean(a.dependencies.Config.Trash.CustomPath)
+		addRoot(restore.TrashScanRoot{
+			Backend:  "custom-trash",
+			Root:     customRoot,
+			FilesDir: filepath.Join(customRoot, "files"),
+			InfoDir:  filepath.Join(customRoot, "info"),
+		})
+	}
+
+	if a.dependencies.Backend == nil {
+		return roots
+	}
+
+	backendName := a.dependencies.Backend.Name()
+	if backendName != "linux-freedesktop" && backendName != "darwin-system-trash" {
+		return roots
+	}
+	if a.dependencies.Repository == nil {
+		return roots
+	}
+
+	records, err := a.dependencies.Repository.ActiveItems(ctx)
+	if err != nil {
+		return roots
+	}
+
+	seenParents := make(map[string]struct{})
+	for _, record := range records {
+		if record.TrashedPath == "" {
+			continue
+		}
+		parent := filepath.Clean(filepath.Dir(record.TrashedPath))
+		if _, ok := seenParents[parent]; ok {
+			continue
+		}
+		seenParents[parent] = struct{}{}
+
+		dest, resolveErr := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: parent})
+		if resolveErr != nil || dest.Root == "" {
+			continue
+		}
+		addRoot(restore.TrashScanRoot{
+			Backend:  backendName,
+			Root:     dest.Root,
+			FilesDir: dest.FilesDir,
+			InfoDir:  dest.InfoDir,
+		})
+	}
+
+	return roots
 }
 
 func renderNativeResults(stdout, stderr io.Writer, results []domain.ItemResult) int {

@@ -26,6 +26,8 @@ const (
 	MessageDoctorClean Message = "doctor_clean"
 	// MessagePurgeConfirm prompts for permanent purge confirmation.
 	MessagePurgeConfirm Message = "purge_confirm"
+	// MessageInvalidPatterns reports invalid configured protection patterns.
+	MessageInvalidPatterns Message = "invalid_patterns"
 )
 
 // Catalog renders typed messages.
@@ -48,6 +50,7 @@ func NewCatalog(language Language) Catalog {
 			MessageOverwriteRejected:     "overwrite exige confirmação explícita e não é usado por restore padrão",
 			MessageDoctorClean:           "Nenhum problema encontrado.",
 			MessagePurgeConfirm:          "bearm: remover permanentemente os itens selecionados? ",
+			MessageInvalidPatterns:       "padrões de proteção inválidos",
 		}}
 	}
 
@@ -63,6 +66,7 @@ func NewCatalog(language Language) Catalog {
 		MessageOverwriteRejected:     "overwrite requires explicit confirmation and is not used by default restore",
 		MessageDoctorClean:           "No issues found.",
 		MessagePurgeConfirm:          "bearm: permanently remove selected items? ",
+		MessageInvalidPatterns:       "invalid protected patterns",
 	}}
 }
 

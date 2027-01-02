@@ -50,7 +50,8 @@ func run() int {
 
 	patterns, err := safety.CompilePatterns(settings.Safety.ProtectedPatterns)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "bearm: padrões de proteção inválidos: %v\n", err)
+		catalog := i18n.NewCatalog(i18n.ResolveConfiguredNativeLanguage(settings.Language, os.Getenv))
+		fmt.Fprintf(os.Stderr, "bearm: %s: %v\n", catalog.Text(i18n.MessageInvalidPatterns), err)
 		return 3
 	}
 

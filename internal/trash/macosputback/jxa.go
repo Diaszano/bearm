@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -109,12 +110,11 @@ func IsFinderUnavailable(err error) bool {
 	if IsTCCAutomationDenied(err) {
 		return true
 	}
-	if errors.Is(err, exec.ErrNotFound) {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 		return true
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "(-600)") ||
 		strings.Contains(msg, "(-10810)") ||
-		strings.Contains(msg, "Application isn't running") ||
-		strings.Contains(msg, "no such file or directory")
+		strings.Contains(msg, "Application isn't running")
 }

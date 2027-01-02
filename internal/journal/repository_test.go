@@ -179,7 +179,10 @@ func TestActiveItemsAndLatestOperationAreDeterministicOnTimestampTie(t *testing.
 		if err != nil {
 			t.Fatalf("attempt %d ActiveItems() error = %v", attempt, err)
 		}
-		if len(active) != 2 || active[0].ItemID != "item-2" || active[1].ItemID != "item-1" {
+		if len(active) != 2 {
+			t.Fatalf("attempt %d len(ActiveItems()) = %d, want 2", attempt, len(active))
+		}
+		if active[0].ItemID != "item-2" || active[1].ItemID != "item-1" {
 			t.Fatalf("attempt %d ActiveItems() = [%s, %s], want [item-2, item-1]", attempt, active[0].ItemID, active[1].ItemID)
 		}
 

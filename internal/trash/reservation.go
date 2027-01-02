@@ -55,6 +55,9 @@ func ReserveAndMove(
 	if moveFn == nil {
 		return Reservation{}, errors.New("move function must not be nil")
 	}
+	if fallbackToken != "" && (fallbackToken == "." || fallbackToken == ".." || fallbackToken == "/" || filepath.Base(fallbackToken) != fallbackToken) {
+		return Reservation{}, errors.New("invalid fallback token")
+	}
 
 	return reserveWithAttempts(filesDir, metadataDir, base, fallbackToken, metadataSuffix, metadata, moveFn)
 }

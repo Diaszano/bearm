@@ -264,6 +264,15 @@ func TestPlanRejectsEmptyStringOperandWithoutResolvingCwd(t *testing.T) {
 	if len(plan.Targets) != 0 || len(failures) != 1 || !os.IsNotExist(failures[0].Err) {
 		t.Fatalf("plan.Targets = %#v, failures = %#v, want 0 targets and 1 ENOENT failure", plan.Targets, failures)
 	}
+
+	plan, failures = instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{""},
+		Options:  domain.RemoveOptions{Recursive: true, Force: true},
+	})
+	if len(plan.Targets) != 0 || len(failures) != 0 {
+		t.Fatalf("force=true: plan.Targets = %#v, failures = %#v, want 0 targets and 0 failures", plan.Targets, failures)
+	}
 }
 
 func TestPlanDeduplicatesDescendantAfterWholeDirectoryOperand(t *testing.T) {
