@@ -71,10 +71,7 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 	retainedAncestors := make(map[string]struct{})
 	retainAncestors := func(absPath string) {
 		current := filepath.Dir(absPath)
-		for {
-			if current == "" {
-				break
-			}
+		for current != "" {
 			if _, exists := retainedAncestors[current]; exists {
 				break
 			}

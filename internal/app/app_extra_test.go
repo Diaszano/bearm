@@ -453,7 +453,10 @@ func TestRunPurgeWorksWithRealCustomAndPlatformBackendAfterSourceRemoved(t *test
 			name: "platform",
 			makeBE: func(t *testing.T, root string, dirs platform.Dirs) domain.TrashBackend {
 				t.Helper()
-				be, err := NewConfiguredBackend(root, dirs, config.Default())
+				cfg := config.Default()
+				// Keep isolated temp-dir tests from invoking macOS Finder/NSFileManager against the real user ~/.Trash.
+				cfg.Trash.MacOSMethod = "direct"
+				be, err := NewConfiguredBackend(root, dirs, cfg)
 				if err != nil {
 					t.Fatalf("NewConfiguredBackend() error = %v", err)
 				}
