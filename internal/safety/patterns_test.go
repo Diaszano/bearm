@@ -95,3 +95,20 @@ func TestPatternMatcherSupportsNegation(t *testing.T) {
 		t.Fatal("allowed.txt was matched, want false due to negation")
 	}
 }
+
+func TestPatternMatcherAnchorsSingleSegmentToRoot(t *testing.T) {
+	t.Parallel()
+	matcher, err := safety.CompilePatterns([]string{"/etc", "/work/secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matcher.Matches("/etc") || !matcher.Matches("/etc/passwd") {
+		t.Fatal("expected /etc and /etc/passwd to match")
+	}
+	if matcher.Matches("/home/alice/etc") {
+		t.Fatal("/home/alice/etc matched root-anchored /etc")
+	}
+	if matcher.Matches("/home/alice/work/secret") {
+		t.Fatal("/home/alice/work/secret matched root-anchored /work/secret")
+	}
+}

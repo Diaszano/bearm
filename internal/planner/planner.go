@@ -56,6 +56,20 @@ func (p *Planner) Plan(
 			break
 		}
 
+		if operand == "" {
+			_, err := os.Lstat("")
+			if os.IsNotExist(err) && request.Options.Force {
+				continue
+			}
+			failures = append(failures, failed("", err))
+			continue
+		}
+
+		if err := safety.CheckRawOperand(operand); err != nil {
+			failures = append(failures, failed(operand, err))
+			continue
+		}
+
 		absolute, err := filepath.Abs(operand)
 		if err != nil {
 			failures = append(failures, failed(operand, err))

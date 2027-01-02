@@ -218,3 +218,47 @@ func TestPlanRejectsDirectoryWithoutRecursiveOrDirectoryOption(t *testing.T) {
 		t.Fatalf("failures = %#v", failures)
 	}
 }
+
+func TestPlanRejectsDotAndDotDotOperands(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := planner.New(policy, func() (string, error) { return "operation-1", nil })
+
+	for _, operand := range []string{".", "..", "./", "../", dir + "/.", dir + "/.."} {
+		plan, failures := instance.Plan(context.Background(), domain.RemoveRequest{
+			Profile:  domain.ProfileGNU,
+			Operands: []string{operand},
+			Options:  domain.RemoveOptions{Recursive: true, Force: true},
+		})
+		if len(plan.Targets) != 0 {
+			t.Errorf("Plan(%q) Targets = %#v, want empty", operand, plan.Targets)
+		}
+		if len(failures) != 1 || failures[0].Status != domain.ItemFailed {
+			t.Errorf("Plan(%q) failures = %#v, want 1 failure", operand, failures)
+		}
+	}
+}
+
+func TestPlanRejectsEmptyStringOperandWithoutResolvingCwd(t *testing.T) {
+	t.Parallel()
+
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := planner.New(policy, func() (string, error) { return "operation-1", nil })
+
+	plan, failures := instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{""},
+		Options:  domain.RemoveOptions{Recursive: true, Force: false},
+	})
+	if len(plan.Targets) != 0 || len(failures) != 1 || !os.IsNotExist(failures[0].Err) {
+		t.Fatalf("plan.Targets = %#v, failures = %#v, want 0 targets and 1 ENOENT failure", plan.Targets, failures)
+	}
+}
