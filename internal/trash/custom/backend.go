@@ -66,6 +66,9 @@ func (b *Backend) Move(
 	if err := ctx.Err(); err != nil {
 		return domain.TrashRecord{}, err
 	}
+	if operationID == "" {
+		return domain.TrashRecord{}, errors.New("operation ID is required")
+	}
 
 	itemID, err := b.idGenerator()
 	if err != nil {
@@ -78,23 +81,21 @@ func (b *Backend) Move(
 		return domain.TrashRecord{}, err
 	}
 
-	reservation, err := trash.ReserveName(
+	reservation, err := trash.ReserveAndMove(
 		destination.FilesDir,
 		destination.InfoDir,
 		filepath.Base(target.AbsolutePath),
+		itemID,
 		".json",
 		metadata,
+		func(dst string) error {
+			return trash.RenameNoReplace(target.AbsolutePath, dst)
+		},
 	)
 	if err != nil {
 		return domain.TrashRecord{}, err
 	}
-	defer func() { _ = reservation.Rollback() }()
 
-	if err := trash.RenameNoReplace(target.AbsolutePath, reservation.TargetPath); err != nil {
-		return domain.TrashRecord{}, err
-	}
-
-	reservation.Commit()
 	return domain.TrashRecord{
 		SchemaVersion: 1,
 		ItemID:        itemID, OperationID: operationID,

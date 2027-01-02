@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -299,22 +300,65 @@ func (a *App) runPurge(ctx context.Context, request cli.NativeRequest) int {
 		}
 	}
 
-	roots := make([]string, 0, len(records))
-	for _, record := range records {
-		if a.dependencies.Backend == nil || a.dependencies.Backend.Name() != record.Backend {
-			roots = nil
-			break
-		}
-		destination, err := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: record.OriginalPath})
-		if err != nil {
-			roots = nil
-			break
-		}
-		roots = append(roots, destination.FilesDir)
-	}
-	purger := restore.NewPurger(a.dependencies.Repository, time.Now, roots)
+	purger := restore.NewPurgerWithValidator(a.dependencies.Repository, time.Now, func(record domain.TrashRecord) error {
+		return a.validatePurgeRecord(ctx, record)
+	})
 	results := purger.Purge(ctx, records, confirmed)
 	return renderNativeResults(a.out, a.err, results)
+}
+
+func (a *App) validatePurgeRecord(ctx context.Context, record domain.TrashRecord) error {
+	if a.dependencies.Backend == nil || record.Backend != a.dependencies.Backend.Name() {
+		return errors.New("trashed path backend does not match configured backend")
+	}
+	if !filepath.IsAbs(record.TrashedPath) {
+		return errors.New("trashed path must be absolute")
+	}
+	probePath := record.TrashedPath
+	if _, err := os.Lstat(probePath); os.IsNotExist(err) {
+		probePath = filepath.Dir(record.TrashedPath)
+	}
+	dest, err := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: probePath})
+	if err != nil {
+		return fmt.Errorf("resolve trash root: %w", err)
+	}
+	if !isStrictDescendantOutsideInfo(record.TrashedPath, dest.FilesDir, dest.InfoDir) {
+		return errors.New("trashed path is outside known trash roots")
+	}
+	canonPath, err := pathutil.CanonicalizeKeepFinalSymlink(record.TrashedPath)
+	if err != nil {
+		return fmt.Errorf("canonicalize trashed path: %w", err)
+	}
+	canonFiles, err := pathutil.CanonicalizeKeepFinalSymlink(dest.FilesDir)
+	if err != nil {
+		return fmt.Errorf("canonicalize trash files dir: %w", err)
+	}
+	canonInfo := ""
+	if dest.InfoDir != "" {
+		canonInfo, err = pathutil.CanonicalizeKeepFinalSymlink(dest.InfoDir)
+		if err != nil {
+			return fmt.Errorf("canonicalize trash info dir: %w", err)
+		}
+	}
+	if !isStrictDescendantOutsideInfo(canonPath, canonFiles, canonInfo) {
+		return errors.New("trashed path is outside known trash roots")
+	}
+	return nil
+}
+
+func isStrictDescendantOutsideInfo(path, filesDir, infoDir string) bool {
+	if filesDir == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	cleanFiles := filepath.Clean(filesDir)
+	if cleanPath == cleanFiles || !pathutil.IsEqualOrDescendant(cleanPath, cleanFiles) {
+		return false
+	}
+	if infoDir != "" && pathutil.IsEqualOrDescendant(cleanPath, filepath.Clean(infoDir)) {
+		return false
+	}
+	return true
 }
 
 func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest) int {

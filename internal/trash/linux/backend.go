@@ -6,6 +6,7 @@ package linux
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -77,8 +78,18 @@ func (b *Backend) Move(
 		UID:           b.resolver.UID,
 		CheckSecurity: destination.Root != b.resolver.HomeTrash,
 	}
-	if err := root.Ensure(); err != nil {
-		return domain.TrashRecord{}, err
+	filesDir := destination.FilesDir
+	infoDir := destination.InfoDir
+	ensured := false
+	if filesDir == "" {
+		if err := root.Ensure(); err != nil {
+			return domain.TrashRecord{}, err
+		}
+		ensured = true
+		filesDir = filepath.Join(root.Path, "files")
+		infoDir = filepath.Join(root.Path, "info")
+	} else if infoDir == "" {
+		infoDir = filepath.Join(root.Path, "info")
 	}
 
 	deletedAt := b.clock()
@@ -91,23 +102,22 @@ func (b *Backend) Move(
 		infoPathValue = relative
 	}
 
-	reservation, err := trash.ReserveName(
-		filepath.Join(root.Path, "files"),
-		filepath.Join(root.Path, "info"),
-		filepath.Base(target.AbsolutePath),
-		".trashinfo",
-		RenderTrashInfo(infoPathValue, deletedAt.Local()),
-	)
+	metadata := RenderTrashInfo(infoPathValue, deletedAt.Local())
+	base := filepath.Base(target.AbsolutePath)
+	moveFn := func(dst string) error {
+		return trash.RenameNoReplace(target.AbsolutePath, dst)
+	}
+	reservation, err := trash.ReserveAndMove(filesDir, infoDir, base, itemID, ".trashinfo", metadata, moveFn)
+	if err != nil && !ensured && os.IsNotExist(err) {
+		if ensureErr := root.Ensure(); ensureErr != nil {
+			return domain.TrashRecord{}, ensureErr
+		}
+		reservation, err = trash.ReserveAndMove(filesDir, infoDir, base, itemID, ".trashinfo", metadata, moveFn)
+	}
 	if err != nil {
 		return domain.TrashRecord{}, err
 	}
-	defer func() { _ = reservation.Rollback() }()
 
-	if err := trash.RenameNoReplace(target.AbsolutePath, reservation.TargetPath); err != nil {
-		return domain.TrashRecord{}, err
-	}
-
-	reservation.Commit()
 	return domain.TrashRecord{
 		SchemaVersion: 1,
 		ItemID:        itemID,

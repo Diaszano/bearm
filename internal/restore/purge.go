@@ -14,14 +14,28 @@ import (
 
 // Purger permanently removes explicitly selected trash items.
 type Purger struct {
-	journal    domain.EventAppender
-	clock      func() time.Time
-	trashRoots []string
+	journal  domain.EventAppender
+	clock    func() time.Time
+	validate func(domain.TrashRecord) error
 }
 
 // NewPurger creates a permanent purge service.
 func NewPurger(journal domain.EventAppender, clock func() time.Time, trashRoots []string) *Purger {
-	return &Purger{journal: journal, clock: clock, trashRoots: trashRoots}
+	return NewPurgerWithValidator(journal, clock, func(record domain.TrashRecord) error {
+		if !isInsideTrash(record.TrashedPath, trashRoots) {
+			return errors.New("trashed path is outside known trash roots")
+		}
+		return nil
+	})
+}
+
+// NewPurgerWithValidator creates a permanent purge service with a per-record validation callback.
+func NewPurgerWithValidator(
+	journal domain.EventAppender,
+	clock func() time.Time,
+	validate func(domain.TrashRecord) error,
+) *Purger {
+	return &Purger{journal: journal, clock: clock, validate: validate}
 }
 
 // Purge permanently removes records only when confirmed is true.
@@ -45,8 +59,12 @@ func (p *Purger) Purge(
 			results = append(results, failed(record.TrashedPath, err))
 			break
 		}
-		if !isInsideTrash(record.TrashedPath, p.trashRoots) {
-			results = append(results, failed(record.TrashedPath, errors.New("trashed path is outside known trash roots")))
+		if p.validate == nil {
+			results = append(results, failed(record.TrashedPath, errors.New("trashed path validator is not configured")))
+			continue
+		}
+		if err := p.validate(record); err != nil {
+			results = append(results, failed(record.TrashedPath, err))
 			continue
 		}
 		if err := os.RemoveAll(record.TrashedPath); err != nil {

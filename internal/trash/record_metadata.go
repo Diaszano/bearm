@@ -29,16 +29,20 @@ func RecordMetadataPath(record domain.TrashRecord) (string, error) {
 	}
 }
 
-// RemoveRecordMetadata removes the known sidecar without following directory symlinks.
+// RemoveRecordMetadata removes the known sidecar without following symlinks in trash-owned directories.
 func RemoveRecordMetadata(record domain.TrashRecord) error {
 	path, err := RecordMetadataPath(record)
 	if err != nil {
 		return err
 	}
-	for dir := filepath.Dir(path); dir != string(filepath.Separator); dir = filepath.Dir(dir) {
+	dirs, err := metadataCheckDirs(record)
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
 		info, err := os.Lstat(dir)
 		if os.IsNotExist(err) {
-			return nil
+			continue
 		}
 		if err != nil {
 			return err
@@ -46,10 +50,37 @@ func RemoveRecordMetadata(record domain.TrashRecord) error {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("metadata path contains a symlink directory")
 		}
+		if !info.IsDir() {
+			return errors.New("metadata directory path is not a directory")
+		}
+	}
+	sidecarInfo, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if sidecarInfo.IsDir() {
+		return errors.New("metadata sidecar path is a directory")
 	}
 	err = os.Remove(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	return err
+}
+
+func metadataCheckDirs(record domain.TrashRecord) ([]string, error) {
+	switch record.Backend {
+	case "linux-freedesktop", "custom-trash":
+		filesDir := filepath.Dir(record.TrashedPath)
+		trashRoot := filepath.Dir(filesDir)
+		return []string{trashRoot, filesDir, filepath.Join(trashRoot, "info")}, nil
+	case "darwin-system-trash":
+		trashRoot := filepath.Dir(record.TrashedPath)
+		return []string{trashRoot, filepath.Join(trashRoot, ".bearm-info")}, nil
+	default:
+		return nil, errors.New("unknown trash backend")
+	}
 }

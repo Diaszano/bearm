@@ -5,6 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
+
+	"github.com/Diaszano/bearm/internal/pathutil"
+)
+
+const (
+	linearCollisionWindow  = 16
+	maxReservationAttempts = 32
 )
 
 // Reservation owns one exclusively reserved metadata name.
@@ -22,17 +30,58 @@ func ReserveName(
 	metadataSuffix string,
 	metadata []byte,
 ) (Reservation, error) {
-	if base == "" || base == "." || base == ".." || base == "/" || filepath.Base(base) != base {
-		return Reservation{}, errors.New("invalid trash base name")
-	}
-	if metadataSuffix == "" || filepath.Base(metadataSuffix) != metadataSuffix {
-		return Reservation{}, errors.New("invalid metadata suffix")
+	if err := validateReservationInputs(base, metadataSuffix); err != nil {
+		return Reservation{}, err
 	}
 
-	for suffix := 0; suffix < 10000; suffix++ {
-		candidate := base
-		if suffix > 0 {
-			candidate = fmt.Sprintf("%s.%d", base, suffix)
+	return reserveWithAttempts(filesDir, metadataDir, base, "", metadataSuffix, metadata, nil)
+}
+
+// ReserveAndMove reserves a destination name, invokes moveFn to move the target
+// into place, retries on EEXIST races after rolling back orphan metadata, and
+// commits the reservation on success.
+func ReserveAndMove(
+	filesDir string,
+	metadataDir string,
+	base string,
+	fallbackToken string,
+	metadataSuffix string,
+	metadata []byte,
+	moveFn func(targetPath string) error,
+) (Reservation, error) {
+	if err := validateReservationInputs(base, metadataSuffix); err != nil {
+		return Reservation{}, err
+	}
+	if moveFn == nil {
+		return Reservation{}, errors.New("move function must not be nil")
+	}
+
+	return reserveWithAttempts(filesDir, metadataDir, base, fallbackToken, metadataSuffix, metadata, moveFn)
+}
+
+func validateReservationInputs(base, metadataSuffix string) error {
+	if base == "" || base == "." || base == ".." || base == "/" || filepath.Base(base) != base {
+		return errors.New("invalid trash base name")
+	}
+	if metadataSuffix == "" || filepath.Base(metadataSuffix) != metadataSuffix {
+		return errors.New("invalid metadata suffix")
+	}
+	return nil
+}
+
+func reserveWithAttempts(
+	filesDir string,
+	metadataDir string,
+	base string,
+	fallbackToken string,
+	metadataSuffix string,
+	metadata []byte,
+	moveFn func(targetPath string) error,
+) (Reservation, error) {
+	for attempt := 0; attempt < maxReservationAttempts; attempt++ {
+		candidate, err := reservationCandidate(base, attempt, fallbackToken)
+		if err != nil {
+			return Reservation{}, err
 		}
 
 		targetPath := filepath.Join(filesDir, candidate)
@@ -60,14 +109,46 @@ func ReserveName(
 			return Reservation{}, closeErr
 		}
 
-		return Reservation{
+		reservation := Reservation{
 			TargetPath:   targetPath,
 			MetadataPath: metadataPath,
 			active:       true,
-		}, nil
+		}
+		if moveFn == nil {
+			return reservation, nil
+		}
+
+		err = moveFn(reservation.TargetPath)
+		if err == nil {
+			reservation.Commit()
+			return reservation, nil
+		}
+		_ = reservation.Rollback()
+		if errors.Is(err, syscall.EEXIST) || os.IsExist(err) {
+			continue
+		}
+		return Reservation{}, err
 	}
 
 	return Reservation{}, errors.New("trash name reservation limit exceeded")
+}
+
+func reservationCandidate(base string, attempt int, fallbackToken string) (string, error) {
+	if attempt == 0 {
+		return base, nil
+	}
+	if attempt < linearCollisionWindow {
+		return fmt.Sprintf("%s.%d", base, attempt), nil
+	}
+	token := fallbackToken
+	if attempt > linearCollisionWindow || token == "" {
+		id, err := pathutil.NewID()
+		if err != nil {
+			return "", err
+		}
+		token = id
+	}
+	return fmt.Sprintf("%s.%s", base, token), nil
 }
 
 // Commit marks the reservation as completed.

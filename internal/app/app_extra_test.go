@@ -15,7 +15,11 @@ import (
 	"github.com/Diaszano/bearm/internal/config"
 	"github.com/Diaszano/bearm/internal/domain"
 	"github.com/Diaszano/bearm/internal/journal"
+	"github.com/Diaszano/bearm/internal/pathutil"
 	"github.com/Diaszano/bearm/internal/platform"
+	"github.com/Diaszano/bearm/internal/safety"
+	"github.com/Diaszano/bearm/internal/trash"
+	customtrash "github.com/Diaszano/bearm/internal/trash/custom"
 )
 
 func setupTestJournal(t *testing.T) (*journal.Repository, string, string, string) {
@@ -426,3 +430,187 @@ func TestNewConfiguredBackend(t *testing.T) {
 		t.Fatal("expected non-nil platform backend")
 	}
 }
+
+func TestRunPurgeWorksWithRealCustomAndPlatformBackendAfterSourceRemoved(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		makeBE func(t *testing.T, root string, dirs platform.Dirs) domain.TrashBackend
+	}{
+		{
+			name: "custom",
+			makeBE: func(t *testing.T, root string, _ platform.Dirs) domain.TrashBackend {
+				t.Helper()
+				be, err := customtrash.NewBackend(filepath.Join(root, "custom-trash"), time.Now, pathutil.NewID)
+				if err != nil {
+					t.Fatalf("customtrash.NewBackend() error = %v", err)
+				}
+				return be
+			},
+		},
+		{
+			name: "platform",
+			makeBE: func(t *testing.T, root string, dirs platform.Dirs) domain.TrashBackend {
+				t.Helper()
+				be, err := NewConfiguredBackend(root, dirs, config.Default())
+				if err != nil {
+					t.Fatalf("NewConfiguredBackend() error = %v", err)
+				}
+				return be
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			dirs, err := platform.ResolveDirs(func(string) string { return "" }, root, runtime.GOOS)
+			if err != nil {
+				t.Fatalf("ResolveDirs() error = %v", err)
+			}
+			repo := journal.New(filepath.Join(dirs.StateRoot, "journal.jsonl"), time.Now)
+			policy, err := safety.NewPolicy(safety.Config{
+				HardProtectedRoots: []string{dirs.ConfigRoot, dirs.StateRoot, dirs.DataRoot},
+			})
+			if err != nil {
+				t.Fatalf("NewPolicy() error = %v", err)
+			}
+			backend := tc.makeBE(t, root, dirs)
+
+			workDir := filepath.Join(root, "work")
+			if err := os.MkdirAll(workDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			source := filepath.Join(workDir, "note.txt")
+			if err := os.WriteFile(source, []byte("hello"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var stdout, stderr bytes.Buffer
+			instance := NewWithDependencies(
+				strings.NewReader(""),
+				&stdout,
+				&stderr,
+				buildinfo.Current(),
+				Dependencies{
+					Backend:    backend,
+					Repository: repo,
+					Policy:     policy,
+					Config:     config.Default(),
+					ConfigPath: filepath.Join(dirs.ConfigRoot, "config.toml"),
+				},
+			)
+
+			if code := instance.Run(context.Background(), []string{"rm", source}); code != 0 {
+				t.Fatalf("rm code = %d, stderr = %q", code, stderr.String())
+			}
+			if _, err := os.Stat(source); !os.IsNotExist(err) {
+				t.Fatalf("source should be removed after rm, err = %v", err)
+			}
+
+			records, err := repo.LatestOperation(context.Background())
+			if err != nil || len(records) != 1 {
+				t.Fatalf("LatestOperation() = %v, %v; want 1 record", records, err)
+			}
+			metaPath, err := trash.RecordMetadataPath(records[0])
+			if err != nil {
+				t.Fatalf("RecordMetadataPath() error = %v", err)
+			}
+			if _, err := os.Stat(metaPath); err != nil {
+				t.Fatalf("metadata should exist before purge: %v", err)
+			}
+
+			stdout.Reset()
+			stderr.Reset()
+			if code := instance.Run(context.Background(), []string{"bearm", "purge", "--last", "--yes"}); code != 0 {
+				t.Fatalf("purge code = %d, stderr = %q", code, stderr.String())
+			}
+			if _, err := os.Stat(records[0].TrashedPath); !os.IsNotExist(err) {
+				t.Fatalf("trashed file should be deleted after purge, err = %v", err)
+			}
+			if _, err := os.Stat(metaPath); !os.IsNotExist(err) {
+				t.Fatalf("metadata should be deleted after purge, err = %v", err)
+			}
+		})
+	}
+}
+
+func TestRunPurgeValidItemsSucceedWhenBatchContainsInvalidRecord(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	trashRoot := filepath.Join(root, "custom-trash")
+	filesDir := filepath.Join(trashRoot, "files")
+	infoDir := filepath.Join(trashRoot, "info")
+	for _, dir := range []string{filesDir, infoDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	outside := filepath.Join(root, "outside.txt")
+	if err := os.WriteFile(outside, []byte("keep-me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	validTrashed := filepath.Join(filesDir, "valid.txt")
+	if err := os.WriteFile(validTrashed, []byte("delete-me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	backend, err := customtrash.NewBackend(trashRoot, time.Now, pathutil.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repo := journal.New(filepath.Join(root, "journal.jsonl"), time.Now)
+	now := time.Now().UTC()
+	records := []domain.TrashRecord{
+		{
+			SchemaVersion: 1,
+			ItemID:        "item-outside",
+			OperationID:   "op-mixed",
+			OriginalPath:  filepath.Join(root, "work", "outside.txt"),
+			TrashedPath:   outside,
+			Backend:       backend.Name(),
+			DeletedAt:     now,
+			Status:        "trashed",
+		},
+		{
+			SchemaVersion: 1,
+			ItemID:        "item-valid",
+			OperationID:   "op-mixed",
+			OriginalPath:  filepath.Join(root, "work", "valid.txt"),
+			TrashedPath:   validTrashed,
+			Backend:       backend.Name(),
+			DeletedAt:     now,
+			Status:        "trashed",
+		},
+	}
+	if err := repo.Append(context.Background(), records); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	instance := NewWithDependencies(
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		buildinfo.Current(),
+		Dependencies{Repository: repo, Backend: backend},
+	)
+
+	code := instance.Run(context.Background(), []string{"bearm", "purge", "--operation", "op-mixed", "--yes"})
+	if code != 1 {
+		t.Fatalf("Run() code = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("outside file should remain untouched, err = %v", err)
+	}
+	if _, err := os.Stat(validTrashed); !os.IsNotExist(err) {
+		t.Fatalf("valid trashed item should be purged, err = %v", err)
+	}
+}
+

@@ -128,3 +128,32 @@ func TestBackendMoveRejectsCanceledContext(t *testing.T) {
 		t.Fatal("Move() error = nil, want error for canceled context")
 	}
 }
+
+func TestCustomBackendMoveRejectsEmptyOperationID(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	source := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(source, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	backend, err := customtrash.NewBackend(filepath.Join(root, "trash"), time.Now, func() (string, error) { return "id", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	destination, err := backend.Resolve(context.Background(), domain.PlannedTarget{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	target := domain.PlannedTarget{InputPath: source, AbsolutePath: source, Kind: domain.TargetFile}
+	if _, err := backend.Move(context.Background(), target, destination, ""); err == nil {
+		t.Fatal("Move() error = nil, want error for empty operationID")
+	}
+	if _, err := os.Stat(source); err != nil {
+		t.Fatalf("source should remain when operationID is empty, got err = %v", err)
+	}
+}
+
