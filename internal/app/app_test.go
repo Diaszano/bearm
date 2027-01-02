@@ -463,3 +463,53 @@ func TestRunConfigCheck(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
+
+func TestRunCompatibilityFormatsOperationErrorWithoutEmptyQuotes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	source := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(source, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Create a regular file where the journal parent directory would be so Append fails deterministically.
+	blocker := filepath.Join(root, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &testutil.Backend{}
+	repo := journal.New(filepath.Join(blocker, "journal.jsonl"), time.Now)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	instance := NewWithDependencies(
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		buildinfo.Current(),
+		Dependencies{Backend: backend, Repository: repo, Policy: policy},
+	)
+	instance.getenv = func(key string) string {
+		if key == "BEARM_COMPAT" {
+			return "gnu"
+		}
+		return ""
+	}
+
+	code := instance.Run(context.Background(), []string{"rm", source})
+	if code != 1 {
+		t.Fatalf("Run() code = %d, want 1", code)
+	}
+	got := stderr.String()
+	if strings.Contains(got, "cannot remove ''") {
+		t.Fatalf("stderr = %q, must not contain empty quotes", got)
+	}
+	if !strings.HasPrefix(got, "rm: append operation journal:") {
+		t.Fatalf("stderr = %q, want prefix %q", got, "rm: append operation journal:")
+	}
+}

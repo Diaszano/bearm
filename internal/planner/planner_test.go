@@ -2,8 +2,11 @@ package planner_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Diaszano/bearm/internal/domain"
@@ -260,5 +263,93 @@ func TestPlanRejectsEmptyStringOperandWithoutResolvingCwd(t *testing.T) {
 	})
 	if len(plan.Targets) != 0 || len(failures) != 1 || !os.IsNotExist(failures[0].Err) {
 		t.Fatalf("plan.Targets = %#v, failures = %#v, want 0 targets and 1 ENOENT failure", plan.Targets, failures)
+	}
+}
+
+func TestPlanDeduplicatesDescendantAfterWholeDirectoryOperand(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "dir")
+	file := filepath.Join(dir, "a.txt")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := planner.New(policy, func() (string, error) { return "operation-1", nil })
+
+	plan, failures := instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{dir, file},
+		Options:  domain.RemoveOptions{Recursive: true, Force: true},
+	})
+	if len(failures) != 0 {
+		t.Fatalf("failures = %#v", failures)
+	}
+	if len(plan.Targets) != 1 || plan.Targets[0].AbsolutePath != dir {
+		t.Fatalf("Targets = %#v, want only %q", plan.Targets, dir)
+	}
+	if len(plan.ValidatedOperands) != 2 {
+		t.Fatalf("ValidatedOperands = %#v, want 2", plan.ValidatedOperands)
+	}
+}
+
+func TestPlanRejectsSymlinkToDirectoryWithTrailingSlash(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	targetDir := filepath.Join(root, "real")
+	if err := os.Mkdir(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkToDir := filepath.Join(root, "link_to_dir")
+	if err := os.Symlink(targetDir, linkToDir); err != nil {
+		t.Fatal(err)
+	}
+	dangling := filepath.Join(root, "dangling")
+	if err := os.Symlink(filepath.Join(root, "missing"), dangling); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance := planner.New(policy, func() (string, error) { return "operation-1", nil })
+
+	// rm link_to_dir/ fails with "is a directory"
+	plan, failures := instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{linkToDir + "/"},
+	})
+	if len(plan.Targets) != 0 || len(failures) != 1 || !strings.Contains(failures[0].Err.Error(), "is a directory") {
+		t.Fatalf("rm link_to_dir/: targets=%#v failures=%#v, want 0 targets and 'is a directory'", plan.Targets, failures)
+	}
+
+	// rm -r link_to_dir/ fails with syscall.ENOTDIR without planning symlink or target directory
+	plan, failures = instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{linkToDir + "/"},
+		Options:  domain.RemoveOptions{Recursive: true},
+	})
+	if len(plan.Targets) != 0 || len(failures) != 1 || !errors.Is(failures[0].Err, syscall.ENOTDIR) {
+		t.Fatalf("rm -r link_to_dir/: targets=%#v failures=%#v, want 0 targets and ENOTDIR", plan.Targets, failures)
+	}
+
+	// rm -f dangling/ returns 0 targets and 0 failures
+	plan, failures = instance.Plan(context.Background(), domain.RemoveRequest{
+		Profile:  domain.ProfileGNU,
+		Operands: []string{dangling + "/"},
+		Options:  domain.RemoveOptions{Force: true},
+	})
+	if len(plan.Targets) != 0 || len(failures) != 0 {
+		t.Fatalf("rm -f dangling/: targets=%#v failures=%#v, want 0 targets and 0 failures", plan.Targets, failures)
 	}
 }

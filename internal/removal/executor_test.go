@@ -354,3 +354,199 @@ func TestExecutePersistsCompletedItemsAfterCancellation(t *testing.T) {
 		t.Fatalf("journal=%#v moved=%#v result=%#v ctxerr=%v", j.records, backend.Moved, result, j.ctxErr)
 	}
 }
+
+func TestExecuteInteractiveDecliningChildRetainsAncestorDirectories(t *testing.T) {
+	t.Parallel()
+
+	policy, _ := safety.NewPolicy(safety.Config{})
+	backend := &testutil.Backend{}
+	journal := &testutil.Journal{}
+	var promptOut bytes.Buffer
+	var verboseOut bytes.Buffer
+	executor := removal.NewExecutor(
+		backend,
+		journal,
+		policy,
+		removal.NewPrompter(strings.NewReader("n\ny\n"), &promptOut, nil),
+		&verboseOut,
+	)
+
+	plan := domain.RemovalPlan{
+		ID: "op-1",
+		Request: domain.RemoveRequest{
+			Profile: domain.ProfileGNU,
+			Options: domain.RemoveOptions{
+				Recursive:   true,
+				Interactive: domain.InteractiveAlways,
+			},
+		},
+		Targets: []domain.PlannedTarget{
+			{InputPath: "dir/a", AbsolutePath: "/work/dir/a", Kind: domain.TargetFile},
+			{InputPath: "dir", AbsolutePath: "/work/dir", Kind: domain.TargetDir},
+		},
+	}
+
+	result := executor.Execute(context.Background(), plan)
+	if result.HasFailures() {
+		t.Fatalf("result = %#v, want no failures", result)
+	}
+	if len(backend.Moved) != 0 {
+		t.Fatalf("Moved = %#v, want empty", backend.Moved)
+	}
+	if len(result.Items) != 1 || result.Items[0].Status != domain.ItemDeclined {
+		t.Fatalf("Items = %#v, want single ItemDeclined for dir/a (dir skipped)", result.Items)
+	}
+	if strings.Count(promptOut.String(), "?") != 1 {
+		t.Fatalf("promptOut = %q, want exactly 1 prompt (dir should not be prompted)", promptOut.String())
+	}
+}
+
+func TestExecuteFailedChildRetainsAncestorDirectories(t *testing.T) {
+	t.Parallel()
+
+	policy, _ := safety.NewPolicy(safety.Config{})
+	backend := &testutil.Backend{FailForPath: "/work/dir/a"}
+	journal := &testutil.Journal{}
+	var output bytes.Buffer
+	executor := removal.NewExecutor(
+		backend,
+		journal,
+		policy,
+		removal.NewPrompter(strings.NewReader(""), &output, nil),
+		&output,
+	)
+
+	plan := domain.RemovalPlan{
+		ID: "op-1",
+		Request: domain.RemoveRequest{
+			Profile: domain.ProfileGNU,
+			Options: domain.RemoveOptions{Recursive: true},
+		},
+		Targets: []domain.PlannedTarget{
+			{InputPath: "dir/a", AbsolutePath: "/work/dir/a", Kind: domain.TargetFile},
+			{InputPath: "dir", AbsolutePath: "/work/dir", Kind: domain.TargetDir},
+		},
+	}
+
+	result := executor.Execute(context.Background(), plan)
+	if !result.HasFailures() {
+		t.Fatal("HasFailures() = false, want true")
+	}
+	if len(backend.Moved) != 0 {
+		t.Fatalf("Moved = %#v, want empty (ancestor dir must not be moved)", backend.Moved)
+	}
+}
+
+func TestExecuteFormatsVerbosePerProfile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		profile domain.CompatibilityProfile
+		want    string
+	}{
+		{
+			name:    "gnu",
+			profile: domain.ProfileGNU,
+			want:    "removed 'a'\nremoved directory 'dir'\n",
+		},
+		{
+			name:    "bsd",
+			profile: domain.ProfileBSD,
+			want:    "a\ndir\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			policy, _ := safety.NewPolicy(safety.Config{})
+			backend := &testutil.Backend{}
+			journal := &testutil.Journal{}
+			var verboseOut bytes.Buffer
+			executor := removal.NewExecutor(
+				backend,
+				journal,
+				policy,
+				removal.NewPrompter(strings.NewReader(""), &bytes.Buffer{}, nil),
+				&verboseOut,
+			)
+
+			plan := domain.RemovalPlan{
+				ID: "op-1",
+				Request: domain.RemoveRequest{
+					Profile: tt.profile,
+					Options: domain.RemoveOptions{Recursive: true, Verbose: true},
+				},
+				Targets: []domain.PlannedTarget{
+					{
+						InputPath:    "dir",
+						AbsolutePath: "/work/dir",
+						Kind:         domain.TargetDir,
+						VerboseEntries: []domain.VerboseEntry{
+							{Path: "a", IsDir: false},
+							{Path: "dir", IsDir: true},
+						},
+					},
+				},
+			}
+
+			result := executor.Execute(context.Background(), plan)
+			if result.HasFailures() {
+				t.Fatalf("result = %#v", result)
+			}
+			if got := verboseOut.String(); got != tt.want {
+				t.Fatalf("verbose = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+type resolveCountingBackend struct {
+	testutil.Backend
+	resolveCalls int
+}
+
+func (b *resolveCountingBackend) Resolve(ctx context.Context, target domain.PlannedTarget) (domain.Destination, error) {
+	b.resolveCalls++
+	return b.Backend.Resolve(ctx, target)
+}
+
+func TestExecuteCachesResolvePerDeviceID(t *testing.T) {
+	t.Parallel()
+
+	policy, _ := safety.NewPolicy(safety.Config{})
+	backend := &resolveCountingBackend{}
+	journal := &testutil.Journal{}
+	executor := removal.NewExecutor(
+		backend,
+		journal,
+		policy,
+		removal.NewPrompter(strings.NewReader(""), &bytes.Buffer{}, nil),
+		nil,
+	)
+
+	targets := make([]domain.PlannedTarget, 0, 5)
+	for i := 0; i < 5; i++ {
+		name := string(rune('a' + i))
+		targets = append(targets, domain.PlannedTarget{
+			InputPath:    name,
+			AbsolutePath: "/work/" + name,
+			Kind:         domain.TargetFile,
+			DeviceID:     42,
+		})
+	}
+
+	result := executor.Execute(context.Background(), domain.RemovalPlan{
+		ID:      "op-1",
+		Request: domain.RemoveRequest{Profile: domain.ProfileGNU},
+		Targets: targets,
+	})
+	if result.HasFailures() {
+		t.Fatalf("result = %#v", result)
+	}
+	if backend.resolveCalls != 1 {
+		t.Fatalf("resolveCalls = %d, want 1", backend.resolveCalls)
+	}
+}

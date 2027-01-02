@@ -139,6 +139,10 @@ func (a *App) runCompatibility(ctx context.Context, args []string) int {
 
 	for _, item := range result.Items {
 		if item.Status == domain.ItemFailed && item.Err != nil {
+			if !item.HasPath && item.Path == "" {
+				ignoreWrite(fmt.Fprintf(a.err, "rm: %v\n", item.Err))
+				continue
+			}
 			ignoreWrite(fmt.Fprint(a.err, renderer.PathError(item.Path, item.Err)))
 		}
 	}
@@ -345,6 +349,10 @@ func renderNativeResults(stdout, stderr io.Writer, results []domain.ItemResult) 
 	for _, result := range results {
 		if result.Status == domain.ItemFailed {
 			failed = true
+			if !result.HasPath && result.Path == "" {
+				ignoreWrite(fmt.Fprintf(stderr, "bearm: %v\n", result.Err))
+				continue
+			}
 			ignoreWrite(fmt.Fprintf(stderr, "bearm: %s: %v\n", result.Path, result.Err))
 			continue
 		}

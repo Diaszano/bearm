@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"github.com/Diaszano/bearm/internal/domain"
 	"github.com/Diaszano/bearm/internal/pathutil"
@@ -66,17 +68,43 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 		}
 	}
 
+	retainedAncestors := make(map[string]struct{})
+	retainAncestors := func(absPath string) {
+		current := filepath.Dir(absPath)
+		for {
+			if current == "" {
+				break
+			}
+			if _, exists := retainedAncestors[current]; exists {
+				break
+			}
+			retainedAncestors[current] = struct{}{}
+			parent := filepath.Dir(current)
+			if parent == current {
+				break
+			}
+			current = parent
+		}
+	}
+	resolvedByDevice := make(map[uint64]domain.Destination)
+
 	records := make([]domain.TrashRecord, 0, len(plan.Targets))
 	for _, target := range plan.Targets {
 		if err := ctx.Err(); err != nil {
 			result.Items = append(result.Items, domain.ItemResult{
-				Path: target.InputPath, Status: domain.ItemFailed, Err: err,
+				Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
 			})
 			break
 		}
+		if target.Kind == domain.TargetDir {
+			if _, keep := retainedAncestors[target.AbsolutePath]; keep {
+				continue
+			}
+		}
 		if err := e.policy.Check(target.AbsolutePath); err != nil {
+			retainAncestors(target.AbsolutePath)
 			result.Items = append(result.Items, domain.ItemResult{
-				Path: target.InputPath, Status: domain.ItemFailed, Err: err,
+				Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
 			})
 			continue
 		}
@@ -84,38 +112,54 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 		if plan.Request.Options.Interactive == domain.InteractiveAlways {
 			accepted, err := e.prompter.ConfirmTarget(target.InputPath)
 			if err != nil {
+				retainAncestors(target.AbsolutePath)
 				result.Items = append(result.Items, domain.ItemResult{
-					Path: target.InputPath, Status: domain.ItemFailed, Err: err,
+					Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
 				})
 				continue
 			}
 			if !accepted {
+				retainAncestors(target.AbsolutePath)
 				result.Items = append(result.Items, domain.ItemResult{
-					Path: target.InputPath, Status: domain.ItemDeclined,
+					Path: target.InputPath, HasPath: true, Status: domain.ItemDeclined,
 				})
 				continue
 			}
 		}
 
-		destination, err := e.backend.Resolve(ctx, target)
-		if err != nil {
-			result.Items = append(result.Items, domain.ItemResult{
-				Path: target.InputPath, Status: domain.ItemFailed, Err: err,
-			})
-			continue
+		destination, cached := resolvedByDevice[target.DeviceID]
+		if !cached || target.DeviceID == 0 {
+			var err error
+			destination, err = e.backend.Resolve(ctx, target)
+			if err != nil {
+				retainAncestors(target.AbsolutePath)
+				result.Items = append(result.Items, domain.ItemResult{
+					Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
+				})
+				continue
+			}
+			if target.DeviceID != 0 {
+				resolvedByDevice[target.DeviceID] = destination
+			}
 		}
 		if pathutil.IsEqualOrDescendant(target.AbsolutePath, destination.Root) {
+			retainAncestors(target.AbsolutePath)
 			result.Items = append(result.Items, domain.ItemResult{
-				Path:   target.InputPath,
-				Status: domain.ItemFailed,
-				Err:    errors.New("target is inside Bearm-managed trash"),
+				Path:    target.InputPath,
+				HasPath: true,
+				Status:  domain.ItemFailed,
+				Err:     errors.New("target is inside Bearm-managed trash"),
 			})
 			continue
 		}
 		record, err := e.backend.Move(ctx, target, destination, plan.ID)
 		if err != nil {
+			if os.IsNotExist(err) && plan.Request.Options.Force {
+				continue
+			}
+			retainAncestors(target.AbsolutePath)
 			result.Items = append(result.Items, domain.ItemResult{
-				Path: target.InputPath, Status: domain.ItemFailed, Err: err,
+				Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
 			})
 			continue
 		}
@@ -123,10 +167,10 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 		records = append(records, record)
 		recordCopy := record
 		result.Items = append(result.Items, domain.ItemResult{
-			Path: target.InputPath, Status: domain.ItemTrashed, Record: &recordCopy,
+			Path: target.InputPath, HasPath: true, Status: domain.ItemTrashed, Record: &recordCopy,
 		})
 		if plan.Request.Options.Verbose {
-			_, _ = fmt.Fprintln(e.verbose, target.InputPath)
+			writeVerbose(e.verbose, plan.Request.Profile, target)
 		}
 	}
 
@@ -140,4 +184,25 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 	}
 
 	return result
+}
+
+func writeVerbose(w io.Writer, profile domain.CompatibilityProfile, target domain.PlannedTarget) {
+	entries := target.VerboseEntries
+	if len(entries) == 0 {
+		entries = []domain.VerboseEntry{{
+			Path:  target.InputPath,
+			IsDir: target.Kind == domain.TargetDir,
+		}}
+	}
+	for _, entry := range entries {
+		if profile == domain.ProfileGNU {
+			if entry.IsDir {
+				_, _ = fmt.Fprintf(w, "removed directory '%s'\n", entry.Path)
+			} else {
+				_, _ = fmt.Fprintf(w, "removed '%s'\n", entry.Path)
+			}
+			continue
+		}
+		_, _ = fmt.Fprintln(w, entry.Path)
+	}
 }
