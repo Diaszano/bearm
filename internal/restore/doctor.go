@@ -200,6 +200,18 @@ func Reconcile(ctx context.Context, repository *journal.Repository, clock func()
 		}
 
 		rec := record
+		_, origErr := os.Lstat(record.OriginalPath)
+		if origErr != nil && !os.IsNotExist(origErr) {
+			results = append(results, domain.ItemResult{
+				Path:    rec.OriginalPath,
+				HasPath: true,
+				Status:  domain.ItemFailed,
+				Record:  &rec,
+				Err:     origErr,
+			})
+			continue
+		}
+
 		if _, pathErr := trash.RecordMetadataPath(record); pathErr == nil {
 			if rmErr := trash.RemoveRecordMetadata(record); rmErr != nil {
 				results = append(results, domain.ItemResult{
@@ -213,9 +225,7 @@ func Reconcile(ctx context.Context, repository *journal.Repository, clock func()
 			}
 		}
 
-		_, origErr := os.Lstat(record.OriginalPath)
-		switch {
-		case origErr == nil:
+		if origErr == nil {
 			rec.Status = "restored-external"
 			events = append(events, rec.Event(domain.JournalRestored, clock()))
 			results = append(results, domain.ItemResult{
@@ -224,7 +234,7 @@ func Reconcile(ctx context.Context, repository *journal.Repository, clock func()
 				Status:  domain.ItemStatus("restored-external"),
 				Record:  &rec,
 			})
-		case os.IsNotExist(origErr):
+		} else {
 			rec.Status = "purged-external"
 			events = append(events, rec.Event(domain.JournalPurged, clock()))
 			results = append(results, domain.ItemResult{
@@ -232,14 +242,6 @@ func Reconcile(ctx context.Context, repository *journal.Repository, clock func()
 				HasPath: true,
 				Status:  domain.ItemStatus("purged-external"),
 				Record:  &rec,
-			})
-		default:
-			results = append(results, domain.ItemResult{
-				Path:    rec.OriginalPath,
-				HasPath: true,
-				Status:  domain.ItemFailed,
-				Record:  &rec,
-				Err:     origErr,
 			})
 		}
 	}

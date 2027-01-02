@@ -179,3 +179,73 @@ func TestDoctorDetectsOrphanBearmMetadataAndReconcilesExternalPutBack(t *testing
 		t.Fatalf("expected 0 active items after reconcile, got %#v", active)
 	}
 }
+
+func TestReconcilePreservesMetadataWhenOriginalPathUnreadable(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("skipping permission test running as root")
+	}
+
+	root := t.TempDir()
+	trashRoot := filepath.Join(root, "custom-trash")
+	filesDir := filepath.Join(trashRoot, "files")
+	infoDir := filepath.Join(trashRoot, "info")
+	lockedDir := filepath.Join(root, "locked")
+	for _, dir := range []string{filesDir, infoDir, lockedDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	orig := filepath.Join(lockedDir, "secret.txt")
+	if err := os.WriteFile(orig, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lockedDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(lockedDir, 0o700)
+	})
+
+	trashed := filepath.Join(filesDir, "secret.txt")
+	meta := filepath.Join(infoDir, "secret.txt.json")
+	if err := os.WriteFile(meta, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 7, 23, 12, 0, 0, 0, time.UTC)
+	repository := journal.New(filepath.Join(root, "journal.jsonl"), func() time.Time { return now })
+	record := domain.TrashRecord{
+		SchemaVersion: 1,
+		ItemID:        "item-locked",
+		OperationID:   "op-locked",
+		OriginalPath:  orig,
+		TrashedPath:   trashed,
+		Backend:       "custom-trash",
+		DeletedAt:     now,
+		Status:        "trashed",
+	}
+	if err := repository.Append(context.Background(), []domain.TrashRecord{record}); err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := restore.Reconcile(context.Background(), repository, func() time.Time { return now.Add(time.Minute) })
+	if err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	if len(results) != 1 || results[0].Status != domain.ItemFailed {
+		t.Fatalf("Reconcile() results = %#v, want single ItemFailed", results)
+	}
+	if _, err := os.Stat(meta); err != nil {
+		t.Fatalf("expected metadata sidecar %s to remain after EACCES on OriginalPath, err = %v", meta, err)
+	}
+
+	active, err := repository.ActiveItems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 1 || active[0].ItemID != "item-locked" {
+		t.Fatalf("expected item-locked to remain active, got %#v", active)
+	}
+}
