@@ -5,9 +5,12 @@ package linux_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/Diaszano/bearm/internal/platform"
 	linuxtrash "github.com/Diaszano/bearm/internal/trash/linux"
+	"golang.org/x/sys/unix"
 )
 
 func TestRootResolverUsesHomeTrashOnSameDevice(t *testing.T) {
@@ -80,7 +83,7 @@ func TestRootResolverUsesHomeTrashWhenPerMountIsDisabled(t *testing.T) {
 	}
 }
 
-func TestRootResolverFallsBackToHomeTrashOnUnwritableMount(t *testing.T) {
+func TestRootResolverFailsClearlyOnUnwritableCrossDeviceMount(t *testing.T) {
 	t.Parallel()
 
 	if os.Geteuid() == 0 {
@@ -88,22 +91,75 @@ func TestRootResolverFallsBackToHomeTrashOnUnwritableMount(t *testing.T) {
 	}
 
 	root := t.TempDir()
+	homeDev, err := platform.DeviceID(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target string
+	for _, candidate := range []string{"/usr/bin", "/mnt/disks/gcloud", "/proc"} {
+		dev, devErr := platform.DeviceID(candidate)
+		if devErr != nil || dev == homeDev {
+			continue
+		}
+		mp, mpErr := platform.MountPoint(candidate)
+		if mpErr != nil || unix.Access(mp, unix.W_OK) == nil {
+			continue
+		}
+		target = candidate
+		break
+	}
+	if target == "" {
+		t.Skipf("no unwritable cross-device target found relative to %s (dev %d)", root, homeDev)
+	}
+
 	resolver := linuxtrash.RootResolver{
 		HomeTrash: filepath.Join(root, "home-trash"),
 		UID:       os.Getuid(),
 		PerMount:  true,
 	}
 
-	// "/usr/bin" is on a different filesystem (usually /), which is read-only/unwritable for non-root users.
-	got, err := resolver.Resolve("/usr/bin")
+	_, err = resolver.Resolve(target)
+	if err == nil {
+		t.Fatalf("Resolve(%q) succeeded, want error for unwritable cross-device mount", target)
+	}
+	if !strings.Contains(err.Error(), "per-mount trash") {
+		t.Fatalf("Resolve(%q) error = %q, want substring %q", target, err.Error(), "per-mount trash")
+	}
+}
+
+func TestRootResolverFailsWhenPerMountDisabledAcrossDevices(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	homeDev, err := platform.DeviceID(root)
 	if err != nil {
-		t.Fatalf("Resolve() error = %v", err)
+		t.Fatal(err)
+	}
+	target := "/usr/bin"
+	targetDev, err := platform.DeviceID(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if homeDev == targetDev {
+		target = "/dev/shm"
+		targetDev, err = platform.DeviceID(target)
+		if err != nil || homeDev == targetDev {
+			t.Skipf("no cross-device target found relative to %s (dev %d)", root, homeDev)
+		}
 	}
 
-	// Verify that it resolved either to home trash (because we can't write to /)
-	// or, if run as root, it could create the root trash.
-	if got.Path != resolver.HomeTrash {
-		t.Fatalf("got %q, want %q", got.Path, resolver.HomeTrash)
+	resolver := linuxtrash.RootResolver{
+		HomeTrash: filepath.Join(root, "home-trash"),
+		UID:       os.Getuid(),
+		PerMount:  false,
+	}
+
+	_, err = resolver.Resolve(target)
+	if err == nil {
+		t.Fatalf("Resolve(%q) succeeded with PerMount=false across devices, want error", target)
+	}
+	if !strings.Contains(err.Error(), "trash.per_mount is disabled") {
+		t.Fatalf("Resolve(%q) error = %q, want substring %q", target, err.Error(), "trash.per_mount is disabled")
 	}
 }
 
