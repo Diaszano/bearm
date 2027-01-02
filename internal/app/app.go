@@ -42,7 +42,7 @@ Commands:
   list [--limit N] [--operation ID] [--json]
   restore ITEM_ID... | --operation ID | --last
   purge ITEM_ID... | --operation ID | --last [--yes]
-  doctor [--json]
+  doctor [--json] [--repair | --reconcile | --compact]
   config path|check
   version
   help
@@ -217,6 +217,15 @@ func (a *App) runList(ctx context.Context, request cli.NativeRequest) int {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
 	}
+	if request.Operation != "" {
+		filtered := make([]domain.TrashRecord, 0, len(records))
+		for _, record := range records {
+			if record.OperationID == request.Operation {
+				filtered = append(filtered, record)
+			}
+		}
+		records = filtered
+	}
 	if len(records) > request.Limit {
 		records = records[:request.Limit]
 	}
@@ -362,6 +371,97 @@ func isStrictDescendantOutsideInfo(path, filesDir, infoDir string) bool {
 }
 
 func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest) int {
+	switch {
+	case request.Repair:
+		backupPath, repaired, err := a.dependencies.Repository.RepairIncompleteTail(ctx)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			payload := struct {
+				Repaired   bool   `json:"repaired"`
+				BackupPath string `json:"backup_path,omitempty"`
+			}{
+				Repaired:   repaired,
+				BackupPath: backupPath,
+			}
+			if err := json.NewEncoder(a.out).Encode(payload); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			return 0
+		}
+		if repaired {
+			ignoreWrite(fmt.Fprintf(a.out, "repaired: %s (backup: %s)\n", a.dependencies.Repository.Path(), backupPath))
+		} else {
+			ignoreWrite(fmt.Fprintln(a.out, "Nenhum problema encontrado."))
+		}
+		return 0
+	case request.Compact:
+		backupPath, beforeLines, afterLines, err := a.dependencies.Repository.Compact(ctx)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			payload := struct {
+				BackupPath  string `json:"backup_path,omitempty"`
+				BeforeLines int    `json:"before_lines"`
+				AfterLines  int    `json:"after_lines"`
+			}{
+				BackupPath:  backupPath,
+				BeforeLines: beforeLines,
+				AfterLines:  afterLines,
+			}
+			if err := json.NewEncoder(a.out).Encode(payload); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			return 0
+		}
+		if backupPath != "" {
+			ignoreWrite(fmt.Fprintf(a.out, "compacted: %d -> %d lines (backup: %s)\n", beforeLines, afterLines, backupPath))
+		} else {
+			ignoreWrite(fmt.Fprintf(a.out, "compacted: %d -> %d lines\n", beforeLines, afterLines))
+		}
+		return 0
+	case request.Reconcile:
+		results, err := restore.Reconcile(ctx, a.dependencies.Repository, time.Now)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			type jsonResult struct {
+				Status string `json:"status"`
+				Path   string `json:"path,omitempty"`
+				Error  string `json:"error,omitempty"`
+			}
+			items := make([]jsonResult, 0, len(results))
+			failed := false
+			for _, result := range results {
+				jr := jsonResult{Status: string(result.Status), Path: result.Path}
+				if result.Status == domain.ItemFailed {
+					failed = true
+					if result.Err != nil {
+						jr.Error = result.Err.Error()
+					}
+				}
+				items = append(items, jr)
+			}
+			if err := json.NewEncoder(a.out).Encode(items); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			if failed {
+				return 1
+			}
+			return 0
+		}
+		return renderNativeResults(a.out, a.err, results)
+	}
+
 	findings, err := restore.Check(ctx, a.dependencies.Repository)
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))

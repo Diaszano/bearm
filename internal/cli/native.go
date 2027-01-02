@@ -34,6 +34,9 @@ type NativeRequest struct {
 	Limit     int
 	JSON      bool
 	Yes       bool
+	Repair    bool
+	Reconcile bool
+	Compact   bool
 	ConfigOp  string
 }
 
@@ -151,12 +154,32 @@ func parseNativeSelection(request NativeRequest, args []string, allowYes bool) (
 }
 
 func parseNativeDoctor(request NativeRequest, args []string) (NativeRequest, error) {
-	if len(args) == 0 {
-		return request, nil
+	for _, arg := range args {
+		switch arg {
+		case "--json":
+			request.JSON = true
+		case "--repair":
+			request.Repair = true
+		case "--reconcile":
+			request.Reconcile = true
+		case "--compact":
+			request.Compact = true
+		default:
+			return NativeRequest{}, errors.New("unsupported doctor option")
+		}
 	}
-	if len(args) == 1 && args[0] == "--json" {
-		request.JSON = true
-		return request, nil
+	modes := 0
+	if request.Repair {
+		modes++
 	}
-	return NativeRequest{}, errors.New("doctor accepts only --json")
+	if request.Reconcile {
+		modes++
+	}
+	if request.Compact {
+		modes++
+	}
+	if modes > 1 {
+		return NativeRequest{}, errors.New("doctor accepts at most one of --repair, --reconcile, or --compact")
+	}
+	return request, nil
 }

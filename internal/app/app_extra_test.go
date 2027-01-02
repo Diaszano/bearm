@@ -614,3 +614,54 @@ func TestRunPurgeValidItemsSucceedWhenBatchContainsInvalidRecord(t *testing.T) {
 	}
 }
 
+func TestRunListFiltersByOperationID(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	repo := journal.New(filepath.Join(root, "journal.jsonl"), time.Now)
+	now := time.Now().UTC()
+	records := []domain.TrashRecord{
+		{
+			SchemaVersion: 1,
+			ItemID:        "item-1",
+			OperationID:   "op-1",
+			OriginalPath:  filepath.Join(root, "work", "one.txt"),
+			TrashedPath:   filepath.Join(root, "trash", "one.txt"),
+			Backend:       "custom-trash",
+			DeletedAt:     now,
+			Status:        "trashed",
+		},
+		{
+			SchemaVersion: 1,
+			ItemID:        "item-2",
+			OperationID:   "op-2",
+			OriginalPath:  filepath.Join(root, "work", "two.txt"),
+			TrashedPath:   filepath.Join(root, "trash", "two.txt"),
+			Backend:       "custom-trash",
+			DeletedAt:     now.Add(time.Second),
+			Status:        "trashed",
+		},
+	}
+	if err := repo.Append(context.Background(), records); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	instance := NewWithDependencies(
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		buildinfo.Current(),
+		Dependencies{Repository: repo},
+	)
+
+	code := instance.Run(context.Background(), []string{"bearm", "list", "--operation", "op-1"})
+	if code != 0 {
+		t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "item-1") || strings.Contains(out, "item-2") {
+		t.Fatalf("stdout = %q, want only item-1", out)
+	}
+}
+
