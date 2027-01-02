@@ -37,8 +37,8 @@ func TestParseCompatibilityLongOptionsGNU(t *testing.T) {
 			},
 		},
 		{
-			name: "--recursive and --Recursive",
-			args: []string{"--recursive", "--Recursive", "f"},
+			name: "--recursive",
+			args: []string{"--recursive", "f"},
 			validate: func(t *testing.T, req domain.RemoveRequest) {
 				if !req.Options.Recursive {
 					t.Error("expected Recursive = true")
@@ -159,10 +159,30 @@ func TestParseCompatibilityLongOptionsGNU(t *testing.T) {
 	}
 }
 
+func TestParseCompatibilityRejectsNonGNURecursiveCapitalR(t *testing.T) {
+	t.Parallel()
+
+	_, err := cli.ParseCompatibility([]string{"--Recursive", "file"}, domain.ProfileGNU)
+	var usageErr *cli.UsageError
+	if !errors.As(err, &usageErr) {
+		t.Fatalf("error = %T %v, want *cli.UsageError", err, err)
+	}
+	if usageErr.Option != "--Recursive" {
+		t.Fatalf("Option = %q, want %q", usageErr.Option, "--Recursive")
+	}
+}
+
 func TestParseCompatibilityLongOptionsNonGNU(t *testing.T) {
 	t.Parallel()
 
-	unsupported := []string{
+	longOptions := []string{
+		"--force",
+		"--interactive",
+		"--interactive=always",
+		"--recursive",
+		"--dir",
+		"--directory",
+		"--verbose",
 		"--one-file-system",
 		"--preserve-root",
 		"--preserve-root=all",
@@ -171,17 +191,39 @@ func TestParseCompatibilityLongOptionsNonGNU(t *testing.T) {
 		"--version",
 	}
 
-	for _, opt := range unsupported {
+	for _, profile := range []domain.CompatibilityProfile{domain.ProfileBSD, domain.ProfilePOSIX} {
+		profile := profile
+		for _, opt := range longOptions {
+			opt := opt
+			t.Run(string(profile)+"/"+opt, func(t *testing.T) {
+				t.Parallel()
+				_, err := cli.ParseCompatibility([]string{opt, "file"}, profile)
+				if err == nil {
+					t.Fatalf("expected error for option %s on %s profile, got nil", opt, profile)
+				}
+				var usageErr *cli.UsageError
+				if !errors.As(err, &usageErr) {
+					t.Errorf("expected UsageError, got %T: %v", err, err)
+				}
+			})
+		}
+	}
+}
+
+func TestParseCompatibilityPOSIXRejectsNonPOSIXShortOptions(t *testing.T) {
+	t.Parallel()
+
+	for _, opt := range []string{"-I", "-d", "-v"} {
 		opt := opt
 		t.Run(opt, func(t *testing.T) {
 			t.Parallel()
-			_, err := cli.ParseCompatibility([]string{opt, "file"}, domain.ProfileBSD)
-			if err == nil {
-				t.Fatalf("expected error for option %s on BSD profile, got nil", opt)
-			}
+			_, err := cli.ParseCompatibility([]string{opt, "file"}, domain.ProfilePOSIX)
 			var usageErr *cli.UsageError
 			if !errors.As(err, &usageErr) {
-				t.Errorf("expected UsageError, got %T: %v", err, err)
+				t.Fatalf("error = %T %v, want *cli.UsageError", err, err)
+			}
+			if usageErr.Option != opt {
+				t.Fatalf("Option = %q, want %q", usageErr.Option, opt)
 			}
 		})
 	}

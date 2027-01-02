@@ -15,7 +15,18 @@ const (
 
 // ResolveNativeLanguage resolves the language for Bearm-native commands.
 func ResolveNativeLanguage(getenv func(string) string) Language {
-	if value := normalizeLanguage(getenv("BEARM_LANG")); value != "" {
+	return ResolveConfiguredNativeLanguage("", getenv)
+}
+
+// ResolveConfiguredNativeLanguage resolves the native language using BEARM_LANG,
+// then configured, falling back to Brazilian Portuguese.
+func ResolveConfiguredNativeLanguage(configured string, getenv func(string) string) Language {
+	if getenv != nil {
+		if value := normalizeLanguage(getenv("BEARM_LANG")); value != "" {
+			return value
+		}
+	}
+	if value := normalizeLanguage(configured); value != "" {
 		return value
 	}
 	return LanguagePTBR

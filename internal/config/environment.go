@@ -28,6 +28,9 @@ func ApplyEnvironment(value Config, getenv func(string) string) (Config, error) 
 			return Config{}, fmt.Errorf("BEARM_TRASH_PER_MOUNT: %w", err)
 		}
 	}
+	if current := getenv("BEARM_LOG"); current != "" {
+		value.Logging.Level = current
+	}
 
 	if err := value.Validate(); err != nil {
 		return Config{}, err

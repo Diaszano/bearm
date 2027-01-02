@@ -113,3 +113,32 @@ func TestRendererPromptsAndEdgeCases(t *testing.T) {
 		t.Fatalf("PromptTarget() = %q", got)
 	}
 }
+
+func TestGNURendererInvalidInteractiveArgument(t *testing.T) {
+	t.Parallel()
+
+	renderer := cli.NewCompatibilityRenderer(domain.ProfileGNU, i18n.LanguageEN, "rm")
+	got := renderer.UnsupportedOption(&cli.UsageError{
+		Kind:   "invalid-interactive",
+		Option: "--interactive",
+		Value:  "bogus",
+	})
+	want := "rm: invalid argument 'bogus' for '--interactive'\n"
+	if got != want {
+		t.Fatalf("UnsupportedOption() = %q, want %q", got, want)
+	}
+}
+
+func TestBSDRendererLongOptionRendersIllegalDash(t *testing.T) {
+	t.Parallel()
+
+	renderer := cli.NewCompatibilityRenderer(domain.ProfileBSD, i18n.LanguageEN, "rm")
+	got := renderer.UnsupportedOption(&cli.UsageError{
+		Kind:   "unsupported-option",
+		Option: "--force",
+	})
+	want := "rm: illegal option -- -\n"
+	if got != want {
+		t.Fatalf("UnsupportedOption() = %q, want %q", got, want)
+	}
+}

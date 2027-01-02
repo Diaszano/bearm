@@ -137,3 +137,25 @@ func TestNeedsOncePrompt(t *testing.T) {
 		})
 	}
 }
+
+func TestNewPrompterWithAffirmative(t *testing.T) {
+	t.Parallel()
+
+	var output bytes.Buffer
+	prompter := removal.NewPrompterWithAffirmative(
+		strings.NewReader("s\n"),
+		&output,
+		testCustomFormatter{},
+		func(answer string) bool {
+			return len(answer) > 0 && (answer[0] == 's' || answer[0] == 'S')
+		},
+	)
+
+	accepted, err := prompter.ConfirmTarget("item")
+	if err != nil {
+		t.Fatalf("ConfirmTarget() error = %v", err)
+	}
+	if !accepted {
+		t.Fatal("accepted = false, want true")
+	}
+}

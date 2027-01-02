@@ -167,3 +167,18 @@ func TestParsedRequestValidationRejectsMissingOperand(t *testing.T) {
 		t.Fatal("Validate() error = nil, want non-nil")
 	}
 }
+
+func TestParseGNUForcePreservedAcrossInteractiveNever(t *testing.T) {
+	t.Parallel()
+
+	got, err := cli.ParseCompatibility([]string{"-f", "--interactive=never", "missing"}, domain.ProfileGNU)
+	if err != nil {
+		t.Fatalf("ParseCompatibility() error = %v", err)
+	}
+	if !got.Options.Force {
+		t.Fatal("Options.Force = false, want true")
+	}
+	if got.Options.Interactive != domain.InteractiveNever {
+		t.Fatalf("Options.Interactive = %q, want %q", got.Options.Interactive, domain.InteractiveNever)
+	}
+}

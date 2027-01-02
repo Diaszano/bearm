@@ -513,3 +513,93 @@ func TestRunCompatibilityFormatsOperationErrorWithoutEmptyQuotes(t *testing.T) {
 		t.Fatalf("stderr = %q, want prefix %q", got, "rm: append operation journal:")
 	}
 }
+
+func TestRunConfigCheckHonorsConfigLanguage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("english config", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		cfg := config.Default()
+		cfg.Language = "en"
+		instance := NewWithDependencies(
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			buildinfo.Current(),
+			Dependencies{Config: cfg, ConfigPath: "/tmp/config.toml"},
+		)
+		instance.getenv = func(string) string { return "" }
+
+		if code := instance.Run(context.Background(), []string{"bearm", "config", "check"}); code != 0 {
+			t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+		}
+		if got := strings.TrimSpace(stdout.String()); got != "Valid configuration." {
+			t.Fatalf("stdout = %q, want %q", got, "Valid configuration.")
+		}
+	})
+
+	t.Run("pt-BR config", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		cfg := config.Default()
+		cfg.Language = "pt-BR"
+		instance := NewWithDependencies(
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			buildinfo.Current(),
+			Dependencies{Config: cfg, ConfigPath: "/tmp/config.toml"},
+		)
+		instance.getenv = func(string) string { return "" }
+
+		if code := instance.Run(context.Background(), []string{"bearm", "config", "check"}); code != 0 {
+			t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+		}
+		if got := strings.TrimSpace(stdout.String()); got != "Configuração válida." {
+			t.Fatalf("stdout = %q, want %q", got, "Configuração válida.")
+		}
+	})
+}
+
+func TestRunPurgePromptUsesBearmPrefixAndAcceptsSimInPortuguese(t *testing.T) {
+	t.Parallel()
+
+	for _, answer := range []string{"s\n", "y\n"} {
+		answer := answer
+		t.Run(strings.TrimSpace(answer), func(t *testing.T) {
+			t.Parallel()
+			repo, _, trashed, _ := setupTestJournal(t)
+			cfg := config.Default()
+			cfg.Language = "pt-BR"
+			var stdout, stderr bytes.Buffer
+			instance := NewWithDependencies(
+				strings.NewReader(answer),
+				&stdout,
+				&stderr,
+				buildinfo.Current(),
+				Dependencies{
+					Repository: repo,
+					Backend:    &purgeTestBackend{files: filepath.Dir(trashed)},
+					Config:     cfg,
+				},
+			)
+			instance.getenv = func(string) string { return "" }
+
+			code := instance.Run(context.Background(), []string{"bearm", "purge", "--last"})
+			if code != 0 {
+				t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+			}
+			prompt := stderr.String()
+			if !strings.HasPrefix(prompt, "bearm: ") {
+				t.Fatalf("prompt = %q, want prefix %q", prompt, "bearm: ")
+			}
+			if strings.Contains(prompt, "rm: remove ") {
+				t.Fatalf("prompt = %q, must not use rm prefix", prompt)
+			}
+			if _, err := os.Stat(trashed); !os.IsNotExist(err) {
+				t.Fatalf("expected trashed file to be purged, err = %v", err)
+			}
+		})
+	}
+}

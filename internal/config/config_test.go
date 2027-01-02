@@ -28,6 +28,9 @@ func TestDefaultConfiguration(t *testing.T) {
 	if got.Restore.CollisionPolicy != "fail" {
 		t.Fatalf("CollisionPolicy = %q", got.Restore.CollisionPolicy)
 	}
+	if got.Logging.Level != "error" {
+		t.Fatalf("Logging.Level = %q, want %q", got.Logging.Level, "error")
+	}
 }
 
 func TestValidateRejectsUnknownLanguage(t *testing.T) {
@@ -55,6 +58,16 @@ func TestValidateRejectsInvalidCollisionPolicy(t *testing.T) {
 
 	value := config.Default()
 	value.Restore.CollisionPolicy = "replace"
+	if err := value.Validate(); err == nil {
+		t.Fatal("Validate() error = nil, want non-nil")
+	}
+}
+
+func TestValidateRejectsInvalidLoggingLevel(t *testing.T) {
+	t.Parallel()
+
+	value := config.Default()
+	value.Logging.Level = "trace"
 	if err := value.Validate(); err == nil {
 		t.Fatal("Validate() error = nil, want non-nil")
 	}
