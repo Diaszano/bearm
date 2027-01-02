@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ Commands:
   list [--limit N] [--operation ID] [--json]
   restore ITEM_ID... | --operation ID | --last
   purge ITEM_ID... | --operation ID | --last [--yes]
-  doctor [--json]
+  doctor [--json] [--repair | --reconcile | --compact]
   config path|check
   version
   help
@@ -88,7 +89,11 @@ func (a *App) runCompatibility(ctx context.Context, args []string) int {
 	language := i18n.ResolveCompatibilityLanguage(a.getenv)
 	renderer := cli.NewCompatibilityRenderer(profile, language, "rm")
 
-	request, err := cli.ParseCompatibility(args, profile)
+	defaultPreserveRoot := domain.PreserveRootDefault
+	if a.dependencies.Config.Language != "" && !a.dependencies.Config.Safety.PreserveRoot {
+		defaultPreserveRoot = domain.PreserveRootNone
+	}
+	request, err := cli.ParseCompatibilityWithDefaults(args, profile, defaultPreserveRoot)
 	if err != nil {
 		var usageErr *cli.UsageError
 		if errors.As(err, &usageErr) {
@@ -139,14 +144,23 @@ func (a *App) runCompatibility(ctx context.Context, args []string) int {
 
 	for _, item := range result.Items {
 		if item.Status == domain.ItemFailed && item.Err != nil {
+			if !item.HasPath && item.Path == "" {
+				ignoreWrite(fmt.Fprintf(a.err, "rm: %v\n", item.Err))
+				continue
+			}
 			ignoreWrite(fmt.Fprint(a.err, renderer.PathError(item.Path, item.Err)))
 		}
 	}
 	return result.ExitCode(profile)
 }
 
+func (a *App) nativeLanguage() i18n.Language {
+	return i18n.ResolveConfiguredNativeLanguage(a.dependencies.Config.Language, a.getenv)
+}
+
 func (a *App) runNative(ctx context.Context, args []string) int {
-	catalog := i18n.NewCatalog(i18n.ResolveNativeLanguage(a.getenv))
+	language := a.nativeLanguage()
+	catalog := i18n.NewCatalog(language)
 	request, err := cli.ParseNative(args)
 	if err != nil {
 		if errors.Is(err, cli.ErrUnknownCommand) {
@@ -173,19 +187,19 @@ func (a *App) runNative(ctx context.Context, args []string) int {
 			return 0
 		case "check":
 			if err := a.dependencies.Config.Validate(); err != nil {
-				ignoreWrite(fmt.Fprintf(a.err, "bearm: configuração inválida: %v\n", err))
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: "+catalog.Text(i18n.MessageConfigInvalid)+"\n", err))
 				return 3
 			}
-			ignoreWrite(fmt.Fprintln(a.out, "Configuração válida."))
+			ignoreWrite(fmt.Fprintln(a.out, catalog.Text(i18n.MessageConfigValid)))
 			return 0
 		default:
-			ignoreWrite(fmt.Fprintln(a.err, "bearm: operação de configuração inválida"))
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %s\n", catalog.Text(i18n.MessageConfigOpInvalid)))
 			return 2
 		}
 	}
 
 	if a.dependencies.Repository == nil {
-		ignoreWrite(fmt.Fprintln(a.err, "bearm: repositório de histórico não configurado"))
+		ignoreWrite(fmt.Fprintf(a.err, "bearm: %s\n", catalog.Text(i18n.MessageRepoNotConfigured)))
 		return 1
 	}
 
@@ -193,11 +207,11 @@ func (a *App) runNative(ctx context.Context, args []string) int {
 	case cli.CommandList:
 		return a.runList(ctx, request)
 	case cli.CommandRestore:
-		return a.runRestore(ctx, request)
+		return a.runRestore(ctx, request, catalog)
 	case cli.CommandPurge:
-		return a.runPurge(ctx, request)
+		return a.runPurge(ctx, request, language, catalog)
 	case cli.CommandDoctor:
-		return a.runDoctor(ctx, request)
+		return a.runDoctor(ctx, request, catalog)
 	case cli.CommandHelp, cli.CommandVersion, cli.CommandConfig:
 		return 2
 	default:
@@ -211,6 +225,15 @@ func (a *App) runList(ctx context.Context, request cli.NativeRequest) int {
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
+	}
+	if request.Operation != "" {
+		filtered := make([]domain.TrashRecord, 0, len(records))
+		for _, record := range records {
+			if record.OperationID == request.Operation {
+				filtered = append(filtered, record)
+			}
+		}
+		records = filtered
 	}
 	if len(records) > request.Limit {
 		records = records[:request.Limit]
@@ -238,7 +261,14 @@ func (a *App) runList(ctx context.Context, request cli.NativeRequest) int {
 	return 0
 }
 
-func (a *App) selectRecords(ctx context.Context, request cli.NativeRequest) ([]domain.TrashRecord, error) {
+type nativePromptFormatter struct {
+	message string
+}
+
+func (f nativePromptFormatter) PromptOnce(domain.RemovalPlan) string { return f.message }
+func (f nativePromptFormatter) PromptTarget(string) string           { return f.message }
+
+func (a *App) selectRecords(ctx context.Context, request cli.NativeRequest, catalog i18n.Catalog) ([]domain.TrashRecord, error) {
 	if request.Last {
 		return a.dependencies.Repository.LatestOperation(ctx)
 	}
@@ -254,15 +284,15 @@ func (a *App) selectRecords(ctx context.Context, request cli.NativeRequest) ([]d
 			}
 		}
 		if len(records) == 0 {
-			return nil, errors.New("operação ativa não encontrada")
+			return nil, errors.New(catalog.Text(i18n.MessageActiveOpNotFound))
 		}
 		return records, nil
 	}
 	return a.dependencies.Repository.FindItems(ctx, request.ItemIDs)
 }
 
-func (a *App) runRestore(ctx context.Context, request cli.NativeRequest) int {
-	records, err := a.selectRecords(ctx, request)
+func (a *App) runRestore(ctx context.Context, request cli.NativeRequest, catalog i18n.Catalog) int {
+	records, err := a.selectRecords(ctx, request, catalog)
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
@@ -270,7 +300,7 @@ func (a *App) runRestore(ctx context.Context, request cli.NativeRequest) int {
 
 	policy := restore.CollisionPolicy(a.dependencies.Config.Restore.CollisionPolicy)
 	if policy == restore.CollisionOverwrite {
-		ignoreWrite(fmt.Fprintln(a.err, "bearm: overwrite exige confirmação explícita e não é usado por restore padrão"))
+		ignoreWrite(fmt.Fprintf(a.err, "bearm: %s\n", catalog.Text(i18n.MessageOverwriteRejected)))
 		return 2
 	}
 	service := restore.NewService(a.dependencies.Repository, time.Now)
@@ -278,8 +308,8 @@ func (a *App) runRestore(ctx context.Context, request cli.NativeRequest) int {
 	return renderNativeResults(a.out, a.err, results)
 }
 
-func (a *App) runPurge(ctx context.Context, request cli.NativeRequest) int {
-	records, err := a.selectRecords(ctx, request)
+func (a *App) runPurge(ctx context.Context, request cli.NativeRequest, language i18n.Language, catalog i18n.Catalog) int {
+	records, err := a.selectRecords(ctx, request, catalog)
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
@@ -287,34 +317,182 @@ func (a *App) runPurge(ctx context.Context, request cli.NativeRequest) int {
 
 	confirmed := request.Yes
 	if !confirmed {
-		prompter := removal.NewPrompter(a.stdin, a.err, nil)
-		confirmed, err = prompter.ConfirmTarget("itens selecionados permanentemente")
+		var isYes func(string) bool
+		if language == i18n.LanguagePTBR {
+			isYes = func(answer string) bool {
+				return len(answer) > 0 && (answer[0] == 'y' || answer[0] == 'Y' || answer[0] == 's' || answer[0] == 'S')
+			}
+		}
+		prompter := removal.NewPrompterWithAffirmative(
+			a.stdin,
+			a.err,
+			nativePromptFormatter{message: catalog.Text(i18n.MessagePurgeConfirm)},
+			isYes,
+		)
+		confirmed, err = prompter.ConfirmTarget("")
 		if err != nil {
 			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 			return 1
 		}
 	}
 
-	roots := make([]string, 0, len(records))
-	for _, record := range records {
-		if a.dependencies.Backend == nil || a.dependencies.Backend.Name() != record.Backend {
-			roots = nil
-			break
-		}
-		destination, err := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: record.OriginalPath})
-		if err != nil {
-			roots = nil
-			break
-		}
-		roots = append(roots, destination.FilesDir)
-	}
-	purger := restore.NewPurger(a.dependencies.Repository, time.Now, roots)
+	purger := restore.NewPurgerWithValidator(a.dependencies.Repository, time.Now, func(record domain.TrashRecord) error {
+		return a.validatePurgeRecord(ctx, record)
+	})
 	results := purger.Purge(ctx, records, confirmed)
 	return renderNativeResults(a.out, a.err, results)
 }
 
-func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest) int {
-	findings, err := restore.Check(ctx, a.dependencies.Repository)
+func (a *App) validatePurgeRecord(ctx context.Context, record domain.TrashRecord) error {
+	if a.dependencies.Backend == nil || record.Backend != a.dependencies.Backend.Name() {
+		return errors.New("trashed path backend does not match configured backend")
+	}
+	if !filepath.IsAbs(record.TrashedPath) {
+		return errors.New("trashed path must be absolute")
+	}
+	probePath := record.TrashedPath
+	if _, err := os.Lstat(probePath); os.IsNotExist(err) {
+		probePath = filepath.Dir(record.TrashedPath)
+	}
+	dest, err := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: probePath})
+	if err != nil {
+		return fmt.Errorf("resolve trash root: %w", err)
+	}
+	if !isStrictDescendantOutsideInfo(record.TrashedPath, dest.FilesDir, dest.InfoDir) {
+		return errors.New("trashed path is outside known trash roots")
+	}
+	canonPath, err := pathutil.CanonicalizeKeepFinalSymlink(record.TrashedPath)
+	if err != nil {
+		return fmt.Errorf("canonicalize trashed path: %w", err)
+	}
+	canonFiles, err := pathutil.CanonicalizeKeepFinalSymlink(dest.FilesDir)
+	if err != nil {
+		return fmt.Errorf("canonicalize trash files dir: %w", err)
+	}
+	canonInfo := ""
+	if dest.InfoDir != "" {
+		canonInfo, err = pathutil.CanonicalizeKeepFinalSymlink(dest.InfoDir)
+		if err != nil {
+			return fmt.Errorf("canonicalize trash info dir: %w", err)
+		}
+	}
+	if !isStrictDescendantOutsideInfo(canonPath, canonFiles, canonInfo) {
+		return errors.New("trashed path is outside known trash roots")
+	}
+	return nil
+}
+
+func isStrictDescendantOutsideInfo(path, filesDir, infoDir string) bool {
+	if filesDir == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	cleanFiles := filepath.Clean(filesDir)
+	if cleanPath == cleanFiles || !pathutil.IsEqualOrDescendant(cleanPath, cleanFiles) {
+		return false
+	}
+	if infoDir != "" && pathutil.IsEqualOrDescendant(cleanPath, filepath.Clean(infoDir)) {
+		return false
+	}
+	return true
+}
+
+func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest, catalog i18n.Catalog) int {
+	switch {
+	case request.Repair:
+		backupPath, repaired, err := a.dependencies.Repository.RepairIncompleteTail(ctx)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			payload := struct {
+				Repaired   bool   `json:"repaired"`
+				BackupPath string `json:"backup_path,omitempty"`
+			}{
+				Repaired:   repaired,
+				BackupPath: backupPath,
+			}
+			if err := json.NewEncoder(a.out).Encode(payload); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			return 0
+		}
+		if repaired {
+			ignoreWrite(fmt.Fprintf(a.out, "repaired: %s (backup: %s)\n", a.dependencies.Repository.Path(), backupPath))
+		} else {
+			ignoreWrite(fmt.Fprintln(a.out, catalog.Text(i18n.MessageDoctorClean)))
+		}
+		return 0
+	case request.Compact:
+		backupPath, beforeLines, afterLines, err := a.dependencies.Repository.Compact(ctx)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			payload := struct {
+				BackupPath  string `json:"backup_path,omitempty"`
+				BeforeLines int    `json:"before_lines"`
+				AfterLines  int    `json:"after_lines"`
+			}{
+				BackupPath:  backupPath,
+				BeforeLines: beforeLines,
+				AfterLines:  afterLines,
+			}
+			if err := json.NewEncoder(a.out).Encode(payload); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			return 0
+		}
+		if backupPath != "" {
+			ignoreWrite(fmt.Fprintf(a.out, "compacted: %d -> %d lines (backup: %s)\n", beforeLines, afterLines, backupPath))
+		} else {
+			ignoreWrite(fmt.Fprintf(a.out, "compacted: %d -> %d lines\n", beforeLines, afterLines))
+		}
+		return 0
+	case request.Reconcile:
+		results, err := restore.Reconcile(ctx, a.dependencies.Repository, time.Now)
+		if err != nil {
+			ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+			return 1
+		}
+		if request.JSON {
+			type jsonResult struct {
+				Status string `json:"status"`
+				Path   string `json:"path,omitempty"`
+				Error  string `json:"error,omitempty"`
+			}
+			items := make([]jsonResult, 0, len(results))
+			failed := false
+			for _, result := range results {
+				jr := jsonResult{Status: string(result.Status), Path: result.Path}
+				if result.Status == domain.ItemFailed {
+					failed = true
+					if result.Err != nil {
+						jr.Error = result.Err.Error()
+					}
+				}
+				items = append(items, jr)
+			}
+			if err := json.NewEncoder(a.out).Encode(items); err != nil {
+				ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
+				return 1
+			}
+			if failed {
+				return 1
+			}
+			return 0
+		}
+		return renderNativeResults(a.out, a.err, results)
+	}
+
+	opts := restore.DoctorOptions{
+		TrashRoots: a.doctorTrashRoots(ctx),
+	}
+	findings, err := restore.CheckWithOptions(ctx, a.dependencies.Repository, opts)
 	if err != nil {
 		ignoreWrite(fmt.Fprintf(a.err, "bearm: %v\n", err))
 		return 1
@@ -327,7 +505,7 @@ func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest) int {
 			return 1
 		}
 	case len(findings) == 0:
-		ignoreWrite(fmt.Fprintln(a.out, "Nenhum problema encontrado."))
+		ignoreWrite(fmt.Fprintln(a.out, catalog.Text(i18n.MessageDoctorClean)))
 	default:
 		for _, finding := range findings {
 			ignoreWrite(fmt.Fprintf(a.out, "%s: %s (%s)\n", finding.Code, finding.Message, finding.Path))
@@ -340,11 +518,84 @@ func (a *App) runDoctor(ctx context.Context, request cli.NativeRequest) int {
 	return 0
 }
 
+func (a *App) doctorTrashRoots(ctx context.Context) []restore.TrashScanRoot {
+	var roots []restore.TrashScanRoot
+	seen := make(map[string]struct{})
+	addRoot := func(root restore.TrashScanRoot) {
+		if root.Root == "" {
+			return
+		}
+		clean := filepath.Clean(root.Root)
+		if _, exists := seen[clean]; exists {
+			return
+		}
+		seen[clean] = struct{}{}
+		root.Root = clean
+		roots = append(roots, root)
+	}
+
+	if a.dependencies.Config.Trash.CustomPath != "" {
+		customRoot := filepath.Clean(a.dependencies.Config.Trash.CustomPath)
+		addRoot(restore.TrashScanRoot{
+			Backend:  "custom-trash",
+			Root:     customRoot,
+			FilesDir: filepath.Join(customRoot, "files"),
+			InfoDir:  filepath.Join(customRoot, "info"),
+		})
+	}
+
+	if a.dependencies.Backend == nil {
+		return roots
+	}
+
+	backendName := a.dependencies.Backend.Name()
+	if backendName != "linux-freedesktop" && backendName != "darwin-system-trash" {
+		return roots
+	}
+	if a.dependencies.Repository == nil {
+		return roots
+	}
+
+	records, err := a.dependencies.Repository.ActiveItems(ctx)
+	if err != nil {
+		return roots
+	}
+
+	seenParents := make(map[string]struct{})
+	for _, record := range records {
+		if record.TrashedPath == "" {
+			continue
+		}
+		parent := filepath.Clean(filepath.Dir(record.TrashedPath))
+		if _, ok := seenParents[parent]; ok {
+			continue
+		}
+		seenParents[parent] = struct{}{}
+
+		dest, resolveErr := a.dependencies.Backend.Resolve(ctx, domain.PlannedTarget{AbsolutePath: parent})
+		if resolveErr != nil || dest.Root == "" {
+			continue
+		}
+		addRoot(restore.TrashScanRoot{
+			Backend:  backendName,
+			Root:     dest.Root,
+			FilesDir: dest.FilesDir,
+			InfoDir:  dest.InfoDir,
+		})
+	}
+
+	return roots
+}
+
 func renderNativeResults(stdout, stderr io.Writer, results []domain.ItemResult) int {
 	failed := false
 	for _, result := range results {
 		if result.Status == domain.ItemFailed {
 			failed = true
+			if !result.HasPath && result.Path == "" {
+				ignoreWrite(fmt.Fprintf(stderr, "bearm: %v\n", result.Err))
+				continue
+			}
 			ignoreWrite(fmt.Fprintf(stderr, "bearm: %s: %v\n", result.Path, result.Err))
 			continue
 		}

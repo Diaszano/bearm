@@ -59,8 +59,8 @@ func TestExpandTargetRetainsProtectedDescendantAndAncestors(t *testing.T) {
 	if !paths[movable] || !paths[filepath.Dir(movable)] {
 		t.Fatalf("movable subtree missing: %#v", paths)
 	}
-	if len(skipped) != 1 || skipped[0].Path != protected {
-		t.Fatalf("skipped = %#v", skipped)
+	if len(skipped) != 1 || skipped[0].Path != protected || skipped[0].Status != domain.ItemFailed {
+		t.Fatalf("skipped = %#v, want 1 ItemFailed for %q", skipped, protected)
 	}
 }
 
@@ -85,8 +85,54 @@ func TestExpandTargetVerbosePlansEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(targets) != 3 {
-		t.Fatalf("targets = %#v, want file, subdirectory, root", targets)
+	if len(targets) != 1 {
+		t.Fatalf("len(targets) = %d, want 1 single O(1) root target: %#v", len(targets), targets)
+	}
+	got := targets[0].VerboseEntries
+	want := []domain.VerboseEntry{
+		{Path: file, IsDir: false},
+		{Path: filepath.Join(root, "sub"), IsDir: true},
+		{Path: root, IsDir: true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("VerboseEntries = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("VerboseEntries[%d] = %#v, want %#v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestExpandTargetInspectDescendantsKeepsSingleRootWhenNoProtectedMatch(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := filepath.Join(root, "sub", "file.txt")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := safety.NewPolicy(safety.Config{InspectDescendants: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, skipped, err := planner.ExpandTarget(
+		domain.PlannedTarget{InputPath: root, AbsolutePath: root, Kind: domain.TargetDir},
+		domain.RemoveOptions{Recursive: true},
+		policy,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("skipped = %#v, want none", skipped)
+	}
+	if len(targets) != 1 || targets[0].AbsolutePath != root {
+		t.Fatalf("targets = %#v, want single root target %q", targets, root)
 	}
 }
 

@@ -80,9 +80,11 @@ device ID, and status. It never stores file contents.
 
 Bearm cannot protect against an account or process that can modify the binary,
 its dependencies, its state directory, or its trash directories outside
-Bearm. It does not securely erase content, preserve Finder **Put Back**
-metadata, or provide backup guarantees. Trash is recovery convenience, not a
-backup.
+Bearm. It does not securely erase content or provide backup guarantees. On
+macOS, Finder **Put Back** metadata is recorded via argv-only JXA when
+`trash.macos_method` uses Finder in an Aqua GUI session; symlinks always use
+`direct` (`RenameNoReplace`) and never dereference link targets. Trash is
+recovery convenience, not a backup.
 
 ## Reporting a Vulnerability
 

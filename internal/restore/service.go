@@ -127,7 +127,7 @@ func isExist(err error) bool {
 }
 
 func failed(path string, err error) domain.ItemResult {
-	return domain.ItemResult{Path: path, Status: domain.ItemFailed, Err: err}
+	return domain.ItemResult{Path: path, HasPath: path != "", Status: domain.ItemFailed, Err: err}
 }
 
 func isCrossDevice(err error) bool {

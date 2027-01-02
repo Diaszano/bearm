@@ -90,13 +90,20 @@ const (
 	TargetOther TargetKind = "other"
 )
 
+// VerboseEntry describes one entry to report when verbose output is enabled for an O(1) directory move.
+type VerboseEntry struct {
+	Path  string
+	IsDir bool
+}
+
 // PlannedTarget contains immutable target data captured during planning.
 type PlannedTarget struct {
-	InputPath    string
-	AbsolutePath string
-	Kind         TargetKind
-	DeviceID     uint64
-	RequiresWalk bool
+	InputPath      string
+	AbsolutePath   string
+	Kind           TargetKind
+	DeviceID       uint64
+	RequiresWalk   bool
+	VerboseEntries []VerboseEntry
 }
 
 // ValidatedOperand describes one accepted command-line operand before target deduplication or expansion.

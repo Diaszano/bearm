@@ -1,6 +1,7 @@
 package safety_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -90,5 +91,48 @@ func TestPolicyInspectDescendants(t *testing.T) {
 
 	if !policy.InspectDescendants() {
 		t.Fatal("InspectDescendants() = false, want true")
+	}
+}
+
+func TestPolicyBlocksSymlinkParentEscapeFromAllowedAndProtectedRoots(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	allowed := filepath.Join(root, "allowed")
+	outside := filepath.Join(root, "outside")
+	work := filepath.Join(root, "work")
+	state := filepath.Join(root, "state")
+	for _, dir := range []string{allowed, outside, work, state} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(allowed, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(allowed, "final_link_to_outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(state, filepath.Join(work, "to_state")); err != nil {
+		t.Fatal(err)
+	}
+
+	allowedPolicy, err := safety.NewPolicy(safety.Config{AllowedRoots: []string{allowed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := allowedPolicy.Check(filepath.Join(allowed, "escape", "file.txt")); err == nil {
+		t.Fatal("Check(allowed/escape/file.txt) error = nil, want non-nil")
+	}
+	if err := allowedPolicy.Check(filepath.Join(allowed, "final_link_to_outside")); err != nil {
+		t.Fatalf("Check(allowed/final_link_to_outside) error = %v, want nil", err)
+	}
+
+	protectedPolicy, err := safety.NewPolicy(safety.Config{HardProtectedRoots: []string{state}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protectedPolicy.Check(filepath.Join(work, "to_state", "journal.jsonl")); err == nil {
+		t.Fatal("Check(work/to_state/journal.jsonl) error = nil, want non-nil")
 	}
 }

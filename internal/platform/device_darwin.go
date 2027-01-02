@@ -3,6 +3,9 @@
 package platform
 
 import (
+	"os"
+	"syscall"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -14,4 +17,11 @@ func DeviceID(path string) (uint64, error) {
 	}
 
 	return uint64(stat.Dev), nil
+}
+
+func deviceIDFromInfo(path string, info os.FileInfo) (uint64, error) {
+	if sys, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(sys.Dev), nil
+	}
+	return DeviceID(path)
 }

@@ -63,9 +63,12 @@ func (r RootResolver) Resolve(targetPath string) (Root, error) {
 		return Root{}, err
 	}
 
-	if !r.PerMount || targetDevice == homeDevice {
+	if targetDevice == homeDevice {
 		root := Root{Path: r.HomeTrash, UID: r.UID, CheckSecurity: false}
 		return root, root.Ensure()
+	}
+	if !r.PerMount {
+		return Root{}, fmt.Errorf("target is on a different filesystem and trash.per_mount is disabled (cross-filesystem trash moves are not supported)")
 	}
 
 	mountPoint, err := platform.MountPoint(targetPath)
@@ -94,15 +97,20 @@ func (r RootResolver) Resolve(targetPath string) (Root, error) {
 		UID:              r.UID,
 		CheckSecurity:    true,
 	}
-	if err := root.Ensure(); err == nil {
-		return root, nil
+	if err := root.Ensure(); err != nil {
+		return Root{}, fmt.Errorf("cannot prepare per-mount trash at %s (cross-filesystem trash moves are not supported): %w", root.Path, err)
 	}
+	return root, nil
+}
 
-	homeRoot := Root{Path: r.HomeTrash, UID: r.UID, CheckSecurity: false}
-	if err := homeRoot.Ensure(); err != nil {
-		return Root{}, fmt.Errorf("per-mount trash failed and home trash fallback failed: %w", err)
+func validateDirectorySecurity(path string, stat unix.Stat_t, uid int) error {
+	if int(stat.Uid) != uid {
+		return fmt.Errorf("%s is owned by uid %d, expected %d", path, stat.Uid, uid)
 	}
-	return homeRoot, nil
+	if (stat.Mode & 0o777) != 0o700 {
+		return fmt.Errorf("%s permissions are %o, expected 0700", path, stat.Mode&0o777)
+	}
+	return nil
 }
 
 func ensureRealDirectory(path string, uid int, checkSecurity bool) error {
@@ -113,22 +121,26 @@ func ensureRealDirectory(path string, uid int, checkSecurity bool) error {
 			return fmt.Errorf("%s exists but is not a directory", path)
 		}
 		if checkSecurity {
-			if int(stat.Uid) != uid {
-				return fmt.Errorf("%s is owned by uid %d, expected %d", path, stat.Uid, uid)
-			}
-			if (stat.Mode & 0777) != 0700 {
-				return fmt.Errorf("%s permissions are %o, expected 0700", path, stat.Mode&0777)
-			}
+			return validateDirectorySecurity(path, stat, uid)
 		}
 		return nil
 	}
 	if !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.MkdirAll(path, 0700); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0700)
+	if err := os.Chmod(path, 0o700); err != nil {
+		return err
+	}
+	if checkSecurity {
+		if err := unix.Lstat(path, &stat); err != nil {
+			return err
+		}
+		return validateDirectorySecurity(path, stat, uid)
+	}
+	return nil
 }
 
 func validAdminTrash(path string) bool {

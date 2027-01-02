@@ -55,3 +55,29 @@ func TestEnvironmentHandlesNilGetenv(t *testing.T) {
 		t.Fatalf("ApplyEnvironment(..., nil) error = %v", err)
 	}
 }
+
+func TestEnvironmentLoggingOverrideAndRejectsInvalid(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.ApplyEnvironment(config.Default(), func(key string) string {
+		if key == "BEARM_LOG" {
+			return "debug"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("ApplyEnvironment(BEARM_LOG=debug) error = %v", err)
+	}
+	if got.Logging.Level != "debug" {
+		t.Fatalf("Logging.Level = %q, want %q", got.Logging.Level, "debug")
+	}
+
+	if _, err := config.ApplyEnvironment(config.Default(), func(key string) string {
+		if key == "BEARM_LOG" {
+			return "trace"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("ApplyEnvironment(BEARM_LOG=trace) error = nil, want non-nil")
+	}
+}

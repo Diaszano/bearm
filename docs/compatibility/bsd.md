@@ -7,15 +7,16 @@ The BSD profile is selected automatically on macOS or explicitly with
 
 | Option | Behavior |
 | --- | --- |
-| `-f`, `--force` | Ignore missing operands and disable prior interaction |
-| `-i`, `--interactive=always` | Prompt for each logical target |
-| `-I`, `--interactive=once` | Prompt once for recursive or large requests |
-| `-r`, `-R`, `--recursive` | Permit directory removal |
-| `-d`, `--dir`, `--directory` | Permit empty directory removal |
-| `-v`, `--verbose` | Print successful logical removals |
+| `-f` | Ignore missing operands and disable prior interaction |
+| `-i` | Prompt for each logical target |
+| `-I` | Prompt once for recursive or large requests |
+| `-r`, `-R` | Permit directory removal |
+| `-d` | Permit empty directory removal |
+| `-v` | Print successful logical removals |
 | `--` | End option parsing |
 
-Combined short options are supported.
+Combined short options are supported. Strict BSD/POSIX profiles reject GNU
+long options such as `--force` and `--recursive`.
 
 ## Option Order
 
@@ -52,8 +53,11 @@ Bearm always refuses `/`, `.`, `..`, lexical equivalents, active trash roots,
 and its own configuration, state, and data roots. It moves a symlink operand
 as a symlink and never removes its destination.
 
-Finder **Put Back** metadata is not preserved. Bearm's journal and
-`bearm restore` command are authoritative.
+On macOS, `trash.macos_method = "auto"` (default) or `"finder"` enables
+Finder **Put Back** metadata via batched JXA inside an Aqua GUI session, with
+automatic fallback to `native` (`purego` `NSFileManager.trashItemAtURL`) and
+`direct`. Symlinks always use `direct`. After restoring via Finder, run
+`bearm doctor --reconcile`.
 
 ## Differential Test Host
 

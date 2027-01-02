@@ -14,6 +14,7 @@ import (
 	"github.com/Diaszano/bearm/internal/app"
 	"github.com/Diaszano/bearm/internal/buildinfo"
 	"github.com/Diaszano/bearm/internal/config"
+	"github.com/Diaszano/bearm/internal/i18n"
 	"github.com/Diaszano/bearm/internal/journal"
 	"github.com/Diaszano/bearm/internal/platform"
 	"github.com/Diaszano/bearm/internal/safety"
@@ -42,13 +43,15 @@ func run() int {
 	configPath := filepath.Join(dirs.ConfigRoot, "config.toml")
 	settings, err := config.Load(configPath, os.Getenv)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "bearm: configuração inválida: %v\n", err)
+		catalog := i18n.NewCatalog(i18n.ResolveConfiguredNativeLanguage("", os.Getenv))
+		fmt.Fprintf(os.Stderr, "bearm: "+catalog.Text(i18n.MessageConfigInvalid)+"\n", err)
 		return 3
 	}
 
 	patterns, err := safety.CompilePatterns(settings.Safety.ProtectedPatterns)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "bearm: padrões de proteção inválidos: %v\n", err)
+		catalog := i18n.NewCatalog(i18n.ResolveConfiguredNativeLanguage(settings.Language, os.Getenv))
+		fmt.Fprintf(os.Stderr, "bearm: %s: %v\n", catalog.Text(i18n.MessageInvalidPatterns), err)
 		return 3
 	}
 

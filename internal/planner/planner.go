@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/Diaszano/bearm/internal/domain"
+	"github.com/Diaszano/bearm/internal/pathutil"
 	"github.com/Diaszano/bearm/internal/platform"
 	"github.com/Diaszano/bearm/internal/safety"
 )
@@ -47,13 +49,28 @@ func (p *Planner) Plan(
 	}
 	failures := make([]domain.ItemResult, 0)
 	seen := make(map[string]struct{})
+	coveredDirs := make([]string, 0)
 
 	for _, operand := range request.Operands {
 		if err := ctx.Err(); err != nil {
 			failures = append(failures, domain.ItemResult{
-				Path: operand, Status: domain.ItemFailed, Err: err,
+				Path: operand, HasPath: true, Status: domain.ItemFailed, Err: err,
 			})
 			break
+		}
+
+		if operand == "" {
+			_, err := os.Lstat("")
+			if os.IsNotExist(err) && request.Options.Force {
+				continue
+			}
+			failures = append(failures, failed("", err))
+			continue
+		}
+
+		if err := safety.CheckRawOperand(operand); err != nil {
+			failures = append(failures, failed(operand, err))
+			continue
 		}
 
 		absolute, err := filepath.Abs(operand)
@@ -67,7 +84,7 @@ func (p *Planner) Plan(
 			continue
 		}
 
-		info, err := os.Lstat(absolute)
+		info, deviceID, err := platform.StatTarget(absolute)
 		if err != nil {
 			if os.IsNotExist(err) && request.Options.Force {
 				continue
@@ -76,14 +93,30 @@ func (p *Planner) Plan(
 			continue
 		}
 
-		if strings.HasSuffix(operand, "/") || strings.HasSuffix(operand, string(filepath.Separator)) {
-			if _, err := os.Lstat(operand); err != nil {
+		kind := classify(info)
+		if hasTrailingSeparator(operand) {
+			derefInfo, err := os.Lstat(operand)
+			if err != nil {
+				if os.IsNotExist(err) && request.Options.Force {
+					continue
+				}
 				failures = append(failures, failed(operand, err))
+				continue
+			}
+			if kind == domain.TargetSymlink {
+				if !derefInfo.IsDir() {
+					failures = append(failures, failed(operand, syscall.ENOTDIR))
+					continue
+				}
+				if !request.Options.Recursive && !request.Options.Directory {
+					failures = append(failures, failed(operand, errors.New("is a directory")))
+					continue
+				}
+				failures = append(failures, failed(operand, syscall.ENOTDIR))
 				continue
 			}
 		}
 
-		kind := classify(info)
 		if err := ValidatePreserveRootAll(
 			absolute,
 			kind,
@@ -112,12 +145,6 @@ func (p *Planner) Plan(
 			}
 		}
 
-		deviceID, err := platform.DeviceID(absolute)
-		if err != nil {
-			failures = append(failures, failed(operand, err))
-			continue
-		}
-
 		planned := domain.PlannedTarget{
 			InputPath:    operand,
 			AbsolutePath: absolute,
@@ -130,6 +157,10 @@ func (p *Planner) Plan(
 			Kind:      kind,
 		}
 
+		if isCoveredByDirs(absolute, coveredDirs) {
+			plan.ValidatedOperands = append(plan.ValidatedOperands, validatedOperand)
+			continue
+		}
 		if _, exists := seen[absolute]; exists {
 			plan.ValidatedOperands = append(plan.ValidatedOperands, validatedOperand)
 			continue
@@ -141,6 +172,9 @@ func (p *Planner) Plan(
 				continue
 			}
 			plan.ValidatedOperands = append(plan.ValidatedOperands, validatedOperand)
+			if len(expanded) == 1 && expanded[0].AbsolutePath == absolute && expanded[0].Kind == domain.TargetDir {
+				coveredDirs = append(coveredDirs, absolute)
+			}
 			for _, exp := range expanded {
 				if _, exists := seen[exp.AbsolutePath]; exists {
 					continue
@@ -153,6 +187,9 @@ func (p *Planner) Plan(
 		}
 		plan.ValidatedOperands = append(plan.ValidatedOperands, validatedOperand)
 		seen[absolute] = struct{}{}
+		if kind == domain.TargetDir {
+			coveredDirs = append(coveredDirs, absolute)
+		}
 		plan.Targets = append(plan.Targets, planned)
 	}
 
@@ -205,6 +242,19 @@ func directoryEmpty(path string) (bool, error) {
 	return false, nil
 }
 
+func hasTrailingSeparator(operand string) bool {
+	return strings.HasSuffix(operand, "/") || strings.HasSuffix(operand, string(filepath.Separator))
+}
+
+func isCoveredByDirs(absolute string, coveredDirs []string) bool {
+	for _, dir := range coveredDirs {
+		if pathutil.IsEqualOrDescendant(absolute, dir) {
+			return true
+		}
+	}
+	return false
+}
+
 func failed(path string, err error) domain.ItemResult {
-	return domain.ItemResult{Path: path, Status: domain.ItemFailed, Err: err}
+	return domain.ItemResult{Path: path, HasPath: true, Status: domain.ItemFailed, Err: err}
 }

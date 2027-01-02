@@ -62,3 +62,40 @@ func TestLoadRejectsUnknownTOMLField(t *testing.T) {
 		t.Fatal("Load() error = nil, want non-nil")
 	}
 }
+
+func TestLoadAcceptsDocumentedLoggingSection(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "config.toml")
+	content := `
+language = "pt-BR"
+compatibility_profile = "auto"
+
+[trash]
+per_mount = true
+custom_path = ""
+
+[safety]
+preserve_root = true
+allowed_roots = []
+protected_patterns = []
+inspect_descendants = false
+
+[restore]
+collision_policy = "fail"
+
+[logging]
+level = "debug"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := config.Load(path, func(string) string { return "" })
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got.Logging.Level != "debug" {
+		t.Fatalf("Logging.Level = %q, want %q", got.Logging.Level, "debug")
+	}
+}

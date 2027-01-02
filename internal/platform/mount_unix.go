@@ -4,8 +4,6 @@ package platform
 
 import (
 	"path/filepath"
-
-	"golang.org/x/sys/unix"
 )
 
 // MountPoint returns the top directory on the same device as path.
@@ -15,16 +13,12 @@ func MountPoint(path string) (string, error) {
 		return "", err
 	}
 
-	var stat unix.Stat_t
-	if err := unix.Lstat(absolute, &stat); err != nil {
-		return "", err
-	} else if (stat.Mode & unix.S_IFMT) != unix.S_IFDIR {
-		absolute = filepath.Dir(absolute)
-	}
-
-	device, err := DeviceID(absolute)
+	info, device, err := StatTarget(absolute)
 	if err != nil {
 		return "", err
+	}
+	if !info.IsDir() {
+		absolute = filepath.Dir(absolute)
 	}
 
 	current := filepath.Clean(absolute)

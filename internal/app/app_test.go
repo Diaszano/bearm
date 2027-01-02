@@ -463,3 +463,143 @@ func TestRunConfigCheck(t *testing.T) {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
+
+func TestRunCompatibilityFormatsOperationErrorWithoutEmptyQuotes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	source := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(source, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Create a regular file where the journal parent directory would be so Append fails deterministically.
+	blocker := filepath.Join(root, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := safety.NewPolicy(safety.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &testutil.Backend{}
+	repo := journal.New(filepath.Join(blocker, "journal.jsonl"), time.Now)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+
+	instance := NewWithDependencies(
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		buildinfo.Current(),
+		Dependencies{Backend: backend, Repository: repo, Policy: policy},
+	)
+	instance.getenv = func(key string) string {
+		if key == "BEARM_COMPAT" {
+			return "gnu"
+		}
+		return ""
+	}
+
+	code := instance.Run(context.Background(), []string{"rm", source})
+	if code != 1 {
+		t.Fatalf("Run() code = %d, want 1", code)
+	}
+	got := stderr.String()
+	if strings.Contains(got, "cannot remove ''") {
+		t.Fatalf("stderr = %q, must not contain empty quotes", got)
+	}
+	if !strings.HasPrefix(got, "rm: append operation journal:") {
+		t.Fatalf("stderr = %q, want prefix %q", got, "rm: append operation journal:")
+	}
+}
+
+func TestRunConfigCheckHonorsConfigLanguage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("english config", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		cfg := config.Default()
+		cfg.Language = "en"
+		instance := NewWithDependencies(
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			buildinfo.Current(),
+			Dependencies{Config: cfg, ConfigPath: "/tmp/config.toml"},
+		)
+		instance.getenv = func(string) string { return "" }
+
+		if code := instance.Run(context.Background(), []string{"bearm", "config", "check"}); code != 0 {
+			t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+		}
+		if got := strings.TrimSpace(stdout.String()); got != "Valid configuration." {
+			t.Fatalf("stdout = %q, want %q", got, "Valid configuration.")
+		}
+	})
+
+	t.Run("pt-BR config", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		cfg := config.Default()
+		cfg.Language = "pt-BR"
+		instance := NewWithDependencies(
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			buildinfo.Current(),
+			Dependencies{Config: cfg, ConfigPath: "/tmp/config.toml"},
+		)
+		instance.getenv = func(string) string { return "" }
+
+		if code := instance.Run(context.Background(), []string{"bearm", "config", "check"}); code != 0 {
+			t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+		}
+		if got := strings.TrimSpace(stdout.String()); got != "Configuração válida." {
+			t.Fatalf("stdout = %q, want %q", got, "Configuração válida.")
+		}
+	})
+}
+
+func TestRunPurgePromptUsesBearmPrefixAndAcceptsSimInPortuguese(t *testing.T) {
+	t.Parallel()
+
+	for _, answer := range []string{"s\n", "y\n"} {
+		answer := answer
+		t.Run(strings.TrimSpace(answer), func(t *testing.T) {
+			t.Parallel()
+			repo, _, trashed, _ := setupTestJournal(t)
+			cfg := config.Default()
+			cfg.Language = "pt-BR"
+			var stdout, stderr bytes.Buffer
+			instance := NewWithDependencies(
+				strings.NewReader(answer),
+				&stdout,
+				&stderr,
+				buildinfo.Current(),
+				Dependencies{
+					Repository: repo,
+					Backend:    &purgeTestBackend{files: filepath.Dir(trashed)},
+					Config:     cfg,
+				},
+			)
+			instance.getenv = func(string) string { return "" }
+
+			code := instance.Run(context.Background(), []string{"bearm", "purge", "--last"})
+			if code != 0 {
+				t.Fatalf("Run() code = %d, stderr = %q", code, stderr.String())
+			}
+			prompt := stderr.String()
+			if !strings.HasPrefix(prompt, "bearm: ") {
+				t.Fatalf("prompt = %q, want prefix %q", prompt, "bearm: ")
+			}
+			if strings.Contains(prompt, "rm: remove ") {
+				t.Fatalf("prompt = %q, must not use rm prefix", prompt)
+			}
+			if _, err := os.Stat(trashed); !os.IsNotExist(err) {
+				t.Fatalf("expected trashed file to be purged, err = %v", err)
+			}
+		})
+	}
+}

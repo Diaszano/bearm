@@ -91,3 +91,37 @@ func TestRemoveRecordMetadataRejectsSymlinkDirectory(t *testing.T) {
 		t.Fatalf("outside sidecar removed: %v", err)
 	}
 }
+
+func TestRemoveRecordMetadataAllowsSymlinkAboveTrashRoot(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	realBase := filepath.Join(root, "realBase")
+	filesDir := filepath.Join(realBase, "trash", "files")
+	infoDir := filepath.Join(realBase, "trash", "info")
+	for _, dir := range []string{filesDir, infoDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sidecar := filepath.Join(infoDir, "item.json")
+	if err := os.WriteFile(sidecar, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	varLink := filepath.Join(root, "varLink")
+	if err := os.Symlink(realBase, varLink); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := domain.TrashRecord{
+		Backend:     "custom-trash",
+		TrashedPath: filepath.Join(varLink, "trash", "files", "item"),
+	}
+	if err := RemoveRecordMetadata(rec); err != nil {
+		t.Fatalf("RemoveRecordMetadata() error = %v, want nil for symlink above trash root", err)
+	}
+	if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+		t.Fatalf("sidecar should be deleted, got err = %v", err)
+	}
+}

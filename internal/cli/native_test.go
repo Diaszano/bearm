@@ -190,3 +190,45 @@ func TestParseNativeSelectionErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNativeDoctorFlags(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		args      []string
+		json      bool
+		repair    bool
+		reconcile bool
+		compact   bool
+		wantErr   bool
+	}{
+		{args: []string{"doctor", "--json"}, json: true},
+		{args: []string{"doctor", "--repair"}, repair: true},
+		{args: []string{"doctor", "--reconcile"}, reconcile: true},
+		{args: []string{"doctor", "--compact"}, compact: true},
+		{args: []string{"doctor", "--repair", "--json"}, json: true, repair: true},
+		{args: []string{"doctor", "--json", "--reconcile"}, json: true, reconcile: true},
+		{args: []string{"doctor", "--compact", "--json"}, json: true, compact: true},
+		{args: []string{"doctor", "--repair", "--compact"}, wantErr: true},
+		{args: []string{"doctor", "--repair", "--reconcile"}, wantErr: true},
+		{args: []string{"doctor", "--reconcile", "--compact"}, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		got, err := cli.ParseNative(tc.args)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("ParseNative(%v) error = nil, want error", tc.args)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ParseNative(%v) error = %v", tc.args, err)
+			continue
+		}
+		if got.JSON != tc.json || got.Repair != tc.repair || got.Reconcile != tc.reconcile || got.Compact != tc.compact {
+			t.Errorf("ParseNative(%v) = %#v, want json=%v repair=%v reconcile=%v compact=%v",
+				tc.args, got, tc.json, tc.repair, tc.reconcile, tc.compact)
+		}
+	}
+}

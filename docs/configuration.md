@@ -30,6 +30,7 @@ compatibility_profile = "auto"
 [trash]
 per_mount = true
 custom_path = ""
+macos_method = "auto"
 
 [safety]
 preserve_root = true
@@ -56,6 +57,12 @@ Unknown fields are rejected.
 - `per_mount`: routes Linux targets to same-filesystem trash when possible.
 - `custom_path`: an absolute custom trash root. Empty selects the platform
   backend. Cross-filesystem moves fail without copying or deleting the source.
+- `macos_method`: macOS trash integration mode (`"auto"`, `"finder"`, `"native"`,
+  or `"direct"`). Default `"auto"` uses batched Finder JXA inside a non-root,
+  non-SSH Aqua GUI session (recording native **Put Back** metadata), falling
+  back to `purego` `NSFileManager.trashItemAtURL` (`"native"`) and then direct
+  `RenameNoReplace` (`"direct"`). Symlinks are always routed to `"direct"` so
+  targets are never dereferenced.
 
 macOS always resolves the system-visible home or per-volume Trash location;
 `per_mount` applies to the Linux backend.
@@ -108,6 +115,7 @@ standard error and never sends telemetry.
 | `BEARM_COMPAT` | Compatibility profile |
 | `BEARM_TRASH` | Absolute custom trash root |
 | `BEARM_TRASH_PER_MOUNT` | Boolean Linux per-mount routing |
+| `BEARM_MACOS_TRASH_METHOD` | macOS trash method: `auto`, `finder`, `native`, or `direct` |
 | `BEARM_LOG` | `error` or `debug` |
 | `BEARM_CONFIG_HOME` | Absolute configuration root |
 | `BEARM_STATE_HOME` | Absolute journal/state root |

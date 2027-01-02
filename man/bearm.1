@@ -23,6 +23,7 @@ bearm \- remove safely and restore confidently
 .br
 .B bearm doctor
 .RI [ \-\-json ]
+.RI [ \-\-repair | \-\-reconcile | \-\-compact ]
 .br
 .B bearm config
 .BR path | check
@@ -154,6 +155,14 @@ Absolute custom trash root.
 .B BEARM_TRASH_PER_MOUNT
 Boolean Linux per-mount routing override.
 .TP
+.B BEARM_MACOS_TRASH_METHOD
+macOS trash method:
+.BR auto ,
+.BR finder ,
+.BR native ,
+or
+.BR direct .
+.TP
 .B BEARM_LOG
 Local diagnostic level:
 .B error
@@ -207,7 +216,9 @@ source. Only native
 .B purge
 permanently deletes Bearm-managed trash items.
 .SH LIMITATIONS
-Windows is not supported. Finder Put Back metadata is not guaranteed.
+Windows is not supported. On macOS, Finder Put Back metadata is recorded via
+batched argv-only JXA when using Finder in an Aqua GUI session; symlinks always
+use direct rename.
 Cross-filesystem copying into custom trash is unsupported. BSD
 .B \-P
 and

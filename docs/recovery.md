@@ -65,19 +65,21 @@ irreversible operation.
 ## Diagnose History
 
 ```bash
-bearm doctor
-bearm doctor --json
+bearm doctor [--json] [--repair | --reconcile | --compact]
 ```
 
-Doctor is non-mutating. It reports:
+By default, doctor is non-mutating. It reports:
 
 - an incomplete trailing journal line;
-- an active record whose trash item is missing.
+- an active record whose trash item is missing;
+- orphan Bearm trash items or sidecar metadata.
 
-An incomplete final JSONL line is ignored when reconstructing active state but
-is retained for diagnosis. New journal entries are refused until the file is
-restored from a backup or repaired manually; Bearm never discards the damaged
-bytes automatically.
+Optional maintenance flags:
+
+- `--repair`: repairs a damaged incomplete trailing journal line safely.
+- `--reconcile`: marks active records whose trash items are missing (for
+  example, after restoring a file via macOS Finder **Put Back**).
+- `--compact`: compacts the journal after maintenance.
 
 ## Journal Locations
 
@@ -93,9 +95,19 @@ Records contain paths and lifecycle metadata but never file contents.
 
 ## macOS Finder
 
-Bearm uses system-visible Trash directories but does not guarantee Finder
-**Put Back** metadata. Finder may show the item without knowing its original
-location. `bearm restore` and the Bearm journal are authoritative.
+With `trash.macos_method = "auto"` (default) or `"finder"`, non-symlink items
+moved inside a non-root, non-SSH Aqua GUI session use batched Finder JXA
+(`/usr/bin/osascript -l JavaScript - <paths...>`) so Finder records native
+**Put Back** metadata. Symlinks are always moved via `direct`
+(`RenameNoReplace`).
+
+If Finder Automation permission is denied (`-1743`), grant access in
+**System Settings > Privacy & Security > Automation > \<Terminal\> > Finder**
+or set `trash.macos_method = "native"`. In `"auto"` mode, Bearm falls back to
+`NSFileManager.trashItemAtURL` (`purego`) and then `direct`.
+
+If you restore a file directly from Finder using **Put Back**, run
+`bearm doctor --reconcile` to sync Bearm's journal.
 
 ## Manual Incident Procedure
 

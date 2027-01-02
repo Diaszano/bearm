@@ -23,6 +23,7 @@ bearm \- remova com segurança e restaure com confiança
 .br
 .B bearm doctor
 .RI [ --json ]
+.RI [ --repair | --reconcile | --compact ]
 .br
 .B bearm config
 .BR path | check
@@ -156,6 +157,14 @@ Raiz absoluta para lixeira personalizada.
 .B BEARM_TRASH_PER_MOUNT
 Substituição booleana de roteamento por montagem no Linux.
 .TP
+.B BEARM_MACOS_TRASH_METHOD
+Método de lixeira no macOS:
+.BR auto ,
+.BR finder ,
+.BR native
+ou
+.BR direct .
+.TP
 .B BEARM_LOG
 Nível de diagnóstico local:
 .B error
@@ -209,8 +218,10 @@ falha sem copiar ou excluir a origem. Somente
 .B purge
 nativo exclui permanentemente itens do Bearm.
 .SH LIMITAÇÕES
-Windows não é compatível. Metadados Colocar de Volta do Finder não são
-garantidos. Cópia entre sistemas de arquivos para lixeira personalizada não é
+Windows não é compatível. No macOS, metadados Colocar de Volta do Finder são
+gravados via JXA em lote com argumentos em argv em sessões gráficas Aqua; links
+simbólicos usam sempre movimentação direta.
+Cópia entre sistemas de arquivos para lixeira personalizada não é
 suportada. As semânticas BSD
 .B -P
 e

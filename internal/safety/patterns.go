@@ -24,12 +24,12 @@ func CompilePatterns(lines []string) (*PatternMatcher, error) {
 			if !strings.HasPrefix(line, "!/") {
 				return nil, errors.New("protected patterns must be absolute or negated absolute patterns")
 			}
-			normalized = append(normalized, "!"+strings.TrimPrefix(line, "!/"))
+			normalized = append(normalized, line)
 		} else {
 			if !strings.HasPrefix(line, "/") {
 				return nil, errors.New("protected patterns must be absolute or negated absolute patterns")
 			}
-			normalized = append(normalized, strings.TrimPrefix(line, "/"))
+			normalized = append(normalized, line)
 		}
 	}
 	return &PatternMatcher{compiled: ignore.CompileIgnoreLines(normalized...)}, nil

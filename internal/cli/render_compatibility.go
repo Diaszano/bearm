@@ -55,6 +55,12 @@ func (r CompatibilityRenderer) UnsupportedOption(err *UsageError) string {
 	if err == nil {
 		return ""
 	}
+	if err.Kind == "invalid-interactive" {
+		return fmt.Sprintf("%s: invalid argument '%s' for '%s'\n", r.program, err.Value, err.Option)
+	}
+	if r.profile == domain.ProfileBSD && strings.HasPrefix(err.Option, "--") {
+		return fmt.Sprintf("%s: illegal option -- -\n", r.program)
+	}
 	if r.profile == domain.ProfileBSD && strings.HasPrefix(err.Option, "-") && !strings.HasPrefix(err.Option, "--") {
 		return fmt.Sprintf("%s: illegal option -- %s\n", r.program, strings.TrimPrefix(err.Option, "-"))
 	}

@@ -18,12 +18,12 @@ bearm rm [OPÇÕES]... [ARQUIVO]...
 
 | Opção | Opção longa | Perfis | Descrição |
 | :--- | :--- | :---: | :--- |
-| `-f` | `--force` | GNU, BSD, POSIX | Ignora arquivos inexistentes e nunca pede confirmação. |
-| `-i` | `--interactive=always` | GNU, BSD, POSIX | Pergunta antes de remover cada alvo. |
-| `-I` | `--interactive=once` | GNU, BSD | Pergunta uma vez para mais de três arquivos ou remoção recursiva. |
-| `-r`, `-R` | `--recursive` | GNU, BSD, POSIX | Permite remover diretórios e seu conteúdo. |
-| `-d` | `--dir`, `--directory` | GNU, BSD | Permite remover diretórios vazios. |
-| `-v` | `--verbose` | GNU, BSD | Informa o que está sendo movido para a lixeira. |
+| `-f` | `--force` (GNU) | GNU, BSD, POSIX | Ignora arquivos inexistentes e nunca pede confirmação. |
+| `-i` | `--interactive=always` (GNU) | GNU, BSD, POSIX | Pergunta antes de remover cada alvo. |
+| `-I` | `--interactive=once` (GNU) | GNU, BSD | Pergunta uma vez para mais de três arquivos ou remoção recursiva. |
+| `-r`, `-R` | `--recursive` (GNU) | GNU, BSD, POSIX | Permite remover diretórios e seu conteúdo. |
+| `-d` | `--dir`, `--directory` (GNU) | GNU, BSD | Permite remover diretórios vazios. |
+| `-v` | `--verbose` (GNU) | GNU, BSD | Informa o que está sendo movido para a lixeira. |
 |  | `--one-file-system` | GNU | Não percorre diretórios em outro sistema de arquivos. |
 |  | `--preserve-root` | GNU | Protege `/` (padrão e proteção incondicional do Bearm). |
 |  | `--no-preserve-root` | GNU | Desativa a proteção GNU; a proteção rígida do Bearm continua ativa. |
@@ -96,11 +96,13 @@ bearm purge --last [--yes]
 Audita a consistência do diário e dos backends da lixeira:
 
 ```bash
-bearm doctor [--json]
+bearm doctor [--json] [--repair | --reconcile | --compact]
 ```
 
 Detecta itens órfãos na lixeira, registros que apontam para arquivos ausentes
-e linhas finais incompletas no diário.
+e linhas finais incompletas no diário. `--repair` repara linha final
+incompleta; `--reconcile` sincroniza itens ausentes (por exemplo, restaurados
+via **Colocar de Volta** no Finder); `--compact` compacta o diário.
 
 ### `bearm config`
 
@@ -134,3 +136,5 @@ Imprime versão, hash do commit, horário de build, runtime Go e arquitetura.
 | `BEARM_DATA_HOME` | Linux: `~/.local/share/bearm`; macOS: `.../Bearm/data` | Diretório de dados; caminho absoluto. |
 | `BEARM_TRASH` | Padrão da plataforma | Caminho absoluto para a lixeira personalizada. |
 | `BEARM_TRASH_PER_MOUNT` | `true` | No Linux, tenta usar lixeira no mesmo sistema de arquivos (`.Trash/<uid>` / `.Trash-<uid>`). |
+| `BEARM_MACOS_TRASH_METHOD` | `auto` | Método no macOS: `auto`, `finder`, `native` ou `direct`. |
+| `BEARM_LOG` | `error` | Nível de diagnóstico local: `error` ou `debug`. |

@@ -38,3 +38,22 @@ func TestResolveCompatibilityLanguageUsesLocalePrecedence(t *testing.T) {
 		t.Fatalf("language = %q", got)
 	}
 }
+
+func TestResolveConfiguredNativeLanguageHonorsConfigWhenEnvUnset(t *testing.T) {
+	t.Parallel()
+
+	if got := i18n.ResolveConfiguredNativeLanguage("en", func(string) string { return "" }); got != i18n.LanguageEN {
+		t.Fatalf("ResolveConfiguredNativeLanguage(en, empty) = %q, want %q", got, i18n.LanguageEN)
+	}
+	if got := i18n.ResolveConfiguredNativeLanguage("en", func(key string) string {
+		if key == "BEARM_LANG" {
+			return "pt-BR"
+		}
+		return ""
+	}); got != i18n.LanguagePTBR {
+		t.Fatalf("ResolveConfiguredNativeLanguage(en, BEARM_LANG=pt-BR) = %q, want %q", got, i18n.LanguagePTBR)
+	}
+	if got := i18n.ResolveConfiguredNativeLanguage("", func(string) string { return "" }); got != i18n.LanguagePTBR {
+		t.Fatalf("ResolveConfiguredNativeLanguage(empty, empty) = %q, want %q", got, i18n.LanguagePTBR)
+	}
+}

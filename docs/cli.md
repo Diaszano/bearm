@@ -17,12 +17,12 @@ bearm rm [OPTIONS]... [FILE]...
 
 | Option | Long Flag | Profiles | Description |
 | :--- | :--- | :---: | :--- |
-| `-f` | `--force` | GNU, BSD, POSIX | Ignore nonexistent files and never prompt for confirmation. |
-| `-i` | `--interactive=always` | GNU, BSD, POSIX | Prompt before removing every target item. |
-| `-I` | `--interactive=once` | GNU, BSD | Prompt once when removing more than three files or recursively. |
-| `-r`, `-R` | `--recursive` | GNU, BSD, POSIX | Remove directories and their contents recursively. |
-| `-d` | `--dir`, `--directory` | GNU, BSD | Remove empty directories. |
-| `-v` | `--verbose` | GNU, BSD | Explain what is being moved to trash. |
+| `-f` | `--force` (GNU) | GNU, BSD, POSIX | Ignore nonexistent files and never prompt for confirmation. |
+| `-i` | `--interactive=always` (GNU) | GNU, BSD, POSIX | Prompt before removing every target item. |
+| `-I` | `--interactive=once` (GNU) | GNU, BSD | Prompt once when removing more than three files or recursively. |
+| `-r`, `-R` | `--recursive` (GNU) | GNU, BSD, POSIX | Remove directories and their contents recursively. |
+| `-d` | `--dir`, `--directory` (GNU) | GNU, BSD | Remove empty directories. |
+| `-v` | `--verbose` (GNU) | GNU, BSD | Explain what is being moved to trash. |
 | | `--one-file-system` | GNU | Do not traverse into directories on a different filesystem mount. |
 | | `--preserve-root` | GNU | Do not remove `/` (default and enforced by Bearm unconditionally). |
 | | `--no-preserve-root` | GNU | Disables GNU-level root check (Bearm hard safety still rejects `/`). |
@@ -121,13 +121,16 @@ bearm purge --last [--yes]
 Audits and verifies the health and consistency of Bearm's append-only journal and trash backends.
 
 ```bash
-bearm doctor [--json]
+bearm doctor [--json] [--repair | --reconcile | --compact]
 ```
 
 Checks performed:
 - Detects orphaned trash items missing journal records.
 - Detects journal entries pointing to missing files in trash.
 - Detects and flags incomplete trailing journal lines (e.g. from power loss).
+- `--repair` repairs a trailing incomplete journal line; `--reconcile` syncs
+  missing items (e.g. restored via Finder **Put Back**); `--compact` compacts
+  the journal.
 
 ---
 
@@ -178,3 +181,5 @@ bearm version
 | `BEARM_DATA_HOME` | Linux: `~/.local/share/bearm`<br>macOS: `.../Bearm/data` | Override data directory (must be an absolute path). |
 | `BEARM_TRASH` | Platform default | Custom absolute path for the trash root. |
 | `BEARM_TRASH_PER_MOUNT` | `true` | When `true`, uses same-filesystem trash on Linux mounts (`.Trash/<uid>` / `.Trash-<uid>`). |
+| `BEARM_MACOS_TRASH_METHOD` | `auto` | macOS trash method: `auto`, `finder`, `native`, or `direct`. |
+| `BEARM_LOG` | `error` | Local diagnostic verbosity: `error` or `debug`. |

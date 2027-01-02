@@ -16,16 +16,39 @@ type PromptFormatter interface {
 	PromptTarget(path string) string
 }
 
-// Prompter handles compatibility confirmation input and output.
+// Prompter handles confirmation input and output.
 type Prompter struct {
 	reader    *bufio.Reader
 	writer    io.Writer
 	formatter PromptFormatter
+	isYes     func(string) bool
 }
 
-// NewPrompter creates a confirmation prompter.
+// NewPrompter creates a confirmation prompter accepting answers starting with y/Y.
 func NewPrompter(reader io.Reader, writer io.Writer, formatter PromptFormatter) *Prompter {
-	return &Prompter{reader: bufio.NewReader(reader), writer: writer, formatter: formatter}
+	return NewPrompterWithAffirmative(reader, writer, formatter, nil)
+}
+
+// NewPrompterWithAffirmative creates a confirmation prompter with a custom affirmative predicate.
+func NewPrompterWithAffirmative(
+	reader io.Reader,
+	writer io.Writer,
+	formatter PromptFormatter,
+	isYes func(string) bool,
+) *Prompter {
+	if isYes == nil {
+		isYes = defaultIsYes
+	}
+	return &Prompter{
+		reader:    bufio.NewReader(reader),
+		writer:    writer,
+		formatter: formatter,
+		isYes:     isYes,
+	}
+}
+
+func defaultIsYes(answer string) bool {
+	return len(answer) > 0 && (answer[0] == 'y' || answer[0] == 'Y')
 }
 
 // NeedsOncePrompt reports whether -I requires one confirmation.
@@ -71,6 +94,5 @@ func (p *Prompter) readYes() (bool, error) {
 	if err != nil && err != io.EOF {
 		return false, err
 	}
-	answer = strings.TrimSpace(answer)
-	return len(answer) > 0 && (answer[0] == 'y' || answer[0] == 'Y'), nil
+	return p.isYes(strings.TrimSpace(answer)), nil
 }

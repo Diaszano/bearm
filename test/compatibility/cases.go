@@ -144,5 +144,25 @@ func CoreCases() []Case {
 				return nil
 			},
 		},
+		{
+			Name:       "verbose regular file",
+			Args:       []string{"-v", "file.txt"},
+			CompareOut: true,
+			Setup: func(root string) error {
+				return os.WriteFile(filepath.Join(root, "file.txt"), []byte("data"), 0o600)
+			},
+		},
+		{
+			Name:       "recursive parent then child",
+			Args:       []string{"-rf", "dir", "dir/sub/file"},
+			CompareOut: true,
+			CompareErr: true,
+			Setup: func(root string) error {
+				if err := os.MkdirAll(filepath.Join(root, "dir", "sub"), 0o700); err != nil {
+					return err
+				}
+				return os.WriteFile(filepath.Join(root, "dir", "sub", "file"), []byte("data"), 0o600)
+			},
+		},
 	}
 }

@@ -20,10 +20,11 @@ const (
 
 // ItemResult contains one target outcome.
 type ItemResult struct {
-	Path   string
-	Status ItemStatus
-	Record *TrashRecord
-	Err    error
+	Path    string
+	HasPath bool
+	Status  ItemStatus
+	Record  *TrashRecord
+	Err     error
 }
 
 // RemovalResult contains the outcomes of one compatibility operation.
