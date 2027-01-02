@@ -108,7 +108,7 @@ Alternative trash utilities often introduce slow Python runtimes, non-standard C
 | **macOS** | `arm64` (Apple Silicon) | Go 1.27.3+ | Fully Supported (Native Trash) |
 
 > [!NOTE]
-> Windows is not supported. Finder **Put Back** metadata is not preserved on macOS; use `bearm restore` as the authoritative recovery mechanism.
+> Windows is not supported. On macOS, `trash.macos_method = "auto"` (default) enables Finder **Put Back** via batched JXA in Aqua GUI sessions, with fallback to `native` (`purego`) and `direct`; run `bearm doctor --reconcile` after restoring via Finder.
 
 ---
 
@@ -361,6 +361,7 @@ compatibility_profile = "auto" # "auto", "gnu", "bsd", or "posix"
 [trash]
 per_mount = true              # Linux: route to same-filesystem trash when possible
 custom_path = ""              # Optional custom absolute trash directory
+macos_method = "auto"         # macOS: "auto", "finder", "native", or "direct"
 
 [safety]
 preserve_root = true          # Enforce root preservation
@@ -373,6 +374,9 @@ inspect_descendants = false   # Walk recursive folders to check protected patter
 
 [restore]
 collision_policy = "fail"     # "fail" or "rename"; overwrite is reserved
+
+[logging]
+level = "error"               # "error" or "debug"
 ```
 
 ### Key Environment Variables:
@@ -385,6 +389,8 @@ collision_policy = "fail"     # "fail" or "rename"; overwrite is reserved
 | `BEARM_STATE_HOME` | Absolute path overriding journal & state directory |
 | `BEARM_DATA_HOME`  | Absolute path overriding data directory |
 | `BEARM_TRASH`      | Absolute path overriding custom trash directory |
+| `BEARM_MACOS_TRASH_METHOD` | macOS trash method (`auto`, `finder`, `native`, `direct`) |
+| `BEARM_LOG`        | Local diagnostic verbosity (`error`, `debug`) |
 
 For a complete description of all options, consult the [Configuration Guide](docs/configuration.md).
 

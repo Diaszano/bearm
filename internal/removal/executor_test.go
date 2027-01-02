@@ -550,3 +550,127 @@ func TestExecuteCachesResolvePerDeviceID(t *testing.T) {
 		t.Fatalf("resolveCalls = %d, want 1", backend.resolveCalls)
 	}
 }
+
+type mockBatchBackend struct {
+	testutil.Backend
+	batchCalls int
+	batchSizes []int
+}
+
+func (b *mockBatchBackend) MoveBatch(
+	_ context.Context,
+	items []domain.BatchMoveItem,
+	operationID string,
+) []domain.BatchItemOutcome {
+	b.batchCalls++
+	b.batchSizes = append(b.batchSizes, len(items))
+	outcomes := make([]domain.BatchItemOutcome, len(items))
+	for i, item := range items {
+		b.Moved = append(b.Moved, item.Target.AbsolutePath)
+		outcomes[i] = domain.BatchItemOutcome{
+			Record: domain.TrashRecord{
+				SchemaVersion: 1,
+				ItemID:        "batch-" + item.Target.InputPath,
+				OperationID:   operationID,
+				OriginalPath:  item.Target.AbsolutePath,
+				TrashedPath:   item.Destination.FilesDir + "/" + item.Target.InputPath,
+				Backend:       b.Name(),
+				DeviceID:      item.Target.DeviceID,
+				Status:        "trashed",
+			},
+		}
+	}
+	return outcomes
+}
+
+func TestExecutorUsesBatchTrashBackendWhenNonInteractive(t *testing.T) {
+	t.Parallel()
+
+	policy, _ := safety.NewPolicy(safety.Config{
+		HardProtectedRoots: []string{"/work/protected"},
+	})
+	backend := &mockBatchBackend{}
+	journal := &testutil.Journal{}
+	var verboseOut bytes.Buffer
+	executor := removal.NewExecutor(
+		backend,
+		journal,
+		policy,
+		removal.NewPrompter(strings.NewReader("y\ny\n"), &bytes.Buffer{}, nil),
+		&verboseOut,
+	)
+
+	plan := domain.RemovalPlan{
+		ID: "op-batch",
+		Request: domain.RemoveRequest{
+			Profile: domain.ProfileGNU,
+			Options: domain.RemoveOptions{
+				Interactive: domain.InteractiveNever,
+				Verbose:     true,
+			},
+		},
+		Targets: []domain.PlannedTarget{
+			{InputPath: "a", AbsolutePath: "/work/a", Kind: domain.TargetFile, DeviceID: 1},
+			{InputPath: "protected", AbsolutePath: "/work/protected", Kind: domain.TargetFile, DeviceID: 1},
+			{InputPath: "b", AbsolutePath: "/work/b", Kind: domain.TargetFile, DeviceID: 1},
+			{InputPath: "c", AbsolutePath: "/work/c", Kind: domain.TargetFile, DeviceID: 1},
+		},
+	}
+
+	result := executor.Execute(context.Background(), plan)
+	if !result.HasFailures() {
+		t.Fatal("HasFailures() = false, want true for policy-rejected 4th file")
+	}
+	if backend.batchCalls != 1 {
+		t.Fatalf("batchCalls = %d, want 1", backend.batchCalls)
+	}
+	if len(backend.batchSizes) != 1 || backend.batchSizes[0] != 3 {
+		t.Fatalf("batchSizes = %#v, want [3]", backend.batchSizes)
+	}
+	if len(journal.Records) != 3 {
+		t.Fatalf("journal records = %d, want 3", len(journal.Records))
+	}
+	if len(result.Items) != 4 {
+		t.Fatalf("len(result.Items) = %d, want 4", len(result.Items))
+	}
+	if result.Items[0].Status != domain.ItemTrashed ||
+		result.Items[1].Status != domain.ItemFailed ||
+		result.Items[2].Status != domain.ItemTrashed ||
+		result.Items[3].Status != domain.ItemTrashed {
+		t.Fatalf("unexpected item order/statuses: %#v", result.Items)
+	}
+	if got := verboseOut.String(); got != "removed 'a'\nremoved 'b'\nremoved 'c'\n" {
+		t.Fatalf("verbose = %q, want %q", got, "removed 'a'\nremoved 'b'\nremoved 'c'\n")
+	}
+
+	// InteractiveAlways must fall back to per-item Move.
+	interactiveBackend := &mockBatchBackend{}
+	interactiveJournal := &testutil.Journal{}
+	interactiveExec := removal.NewExecutor(
+		interactiveBackend,
+		interactiveJournal,
+		policy,
+		removal.NewPrompter(strings.NewReader("y\ny\n"), &bytes.Buffer{}, nil),
+		nil,
+	)
+	interactiveRes := interactiveExec.Execute(context.Background(), domain.RemovalPlan{
+		ID: "op-interactive",
+		Request: domain.RemoveRequest{
+			Profile: domain.ProfileGNU,
+			Options: domain.RemoveOptions{Interactive: domain.InteractiveAlways},
+		},
+		Targets: []domain.PlannedTarget{
+			{InputPath: "x", AbsolutePath: "/work/x", Kind: domain.TargetFile, DeviceID: 1},
+			{InputPath: "y", AbsolutePath: "/work/y", Kind: domain.TargetFile, DeviceID: 1},
+		},
+	})
+	if interactiveRes.HasFailures() {
+		t.Fatalf("interactive result = %#v", interactiveRes)
+	}
+	if interactiveBackend.batchCalls != 0 {
+		t.Fatalf("interactive batchCalls = %d, want 0", interactiveBackend.batchCalls)
+	}
+	if len(interactiveBackend.Moved) != 2 || len(interactiveJournal.Records) != 2 {
+		t.Fatalf("moved = %#v, journal = %#v", interactiveBackend.Moved, interactiveJournal.Records)
+	}
+}

@@ -19,8 +19,9 @@ type Config struct {
 
 // TrashConfig controls platform trash selection.
 type TrashConfig struct {
-	PerMount   bool   `toml:"per_mount"`
-	CustomPath string `toml:"custom_path"`
+	PerMount    bool   `toml:"per_mount"`
+	CustomPath  string `toml:"custom_path"`
+	MacOSMethod string `toml:"macos_method"`
 }
 
 // SafetyConfig controls root, scope, and pattern protection.
@@ -47,7 +48,8 @@ func Default() Config {
 		Language:             "pt-BR",
 		CompatibilityProfile: "auto",
 		Trash: TrashConfig{
-			PerMount: true,
+			PerMount:    true,
+			MacOSMethod: "auto",
 		},
 		Safety: SafetyConfig{
 			PreserveRoot:       true,
@@ -72,6 +74,11 @@ func (c Config) Validate() error {
 	}
 	if c.Trash.CustomPath != "" && !filepath.IsAbs(c.Trash.CustomPath) {
 		return errors.New("trash.custom_path must be absolute")
+	}
+	switch c.Trash.MacOSMethod {
+	case "", "auto", "finder", "native", "direct":
+	default:
+		return fmt.Errorf("unsupported trash macos_method %q", c.Trash.MacOSMethod)
 	}
 	for _, root := range c.Safety.AllowedRoots {
 		if !filepath.IsAbs(root) {

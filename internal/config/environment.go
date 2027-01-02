@@ -31,6 +31,9 @@ func ApplyEnvironment(value Config, getenv func(string) string) (Config, error) 
 	if current := getenv("BEARM_LOG"); current != "" {
 		value.Logging.Level = current
 	}
+	if current := getenv("BEARM_MACOS_TRASH_METHOD"); current != "" {
+		value.Trash.MacOSMethod = current
+	}
 
 	if err := value.Validate(); err != nil {
 		return Config{}, err

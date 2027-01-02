@@ -37,6 +37,24 @@ type TrashBackend interface {
 	Move(context.Context, PlannedTarget, Destination, string) (TrashRecord, error)
 }
 
+// BatchMoveItem pairs a planned target with its resolved destination for batched trash backends.
+type BatchMoveItem struct {
+	Target      PlannedTarget
+	Destination Destination
+}
+
+// BatchItemOutcome is the per-item result returned by BatchTrashBackend.MoveBatch.
+type BatchItemOutcome struct {
+	Record TrashRecord
+	Err    error
+}
+
+// BatchTrashBackend moves multiple targets in a single backend call when non-interactive.
+type BatchTrashBackend interface {
+	TrashBackend
+	MoveBatch(ctx context.Context, items []BatchMoveItem, operationID string) []BatchItemOutcome
+}
+
 // Event converts a trash record into a versioned journal event.
 func (r TrashRecord) Event(action JournalAction, occurredAt time.Time) JournalEvent {
 	return JournalEvent{

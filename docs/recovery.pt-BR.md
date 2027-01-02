@@ -55,17 +55,18 @@ A purga acrescenta um evento `purged` após a exclusão permanente. Trate
 ## Diagnosticar o histórico
 
 ```bash
-bearm doctor
-bearm doctor --json
+bearm doctor [--json] [--repair | --reconcile | --compact]
 ```
 
-O comando não altera dados. Ele reporta uma linha final incompleta no diário
-ou um registro ativo cujo item não está na lixeira.
+Por padrão, o comando não altera dados. Ele reporta uma linha final incompleta
+no diário, um registro ativo cujo item não está na lixeira ou itens órfãos.
 
-Uma linha JSONL final incompleta é ignorada ao reconstruir o estado ativo, mas
-permanece disponível para diagnóstico. Novos eventos são recusados até que o
-arquivo seja restaurado de um backup ou reparado manualmente; o Bearm nunca
-descarta os bytes danificados automaticamente.
+Flags opcionais de manutenção:
+
+- `--repair`: repara com segurança uma linha final incompleta no diário.
+- `--reconcile`: reconcilia registros ativos cujo item já não está na lixeira
+  (por exemplo, após restaurar um arquivo via **Colocar de Volta** no Finder).
+- `--compact`: compacta o diário após manutenção.
 
 ## Localização do diário
 
@@ -81,10 +82,19 @@ arquivos.
 
 ## Finder no macOS
 
-O Bearm usa as pastas de Lixeira visíveis do sistema, mas não garante os
-metadados **Colocar de Volta** do Finder. O Finder pode exibir o item sem
-conhecer o caminho de origem. `bearm restore` e o diário são as referências
-oficiais para recuperação.
+Com `trash.macos_method = "auto"` (padrão) ou `"finder"`, itens que não são
+links simbólicos em uma sessão gráfica Aqua sem root/SSH usam Finder via JXA em
+lote (`/usr/bin/osascript -l JavaScript - <caminhos...>`) para gravar metadados
+nativos **Colocar de Volta**. Links simbólicos usam sempre `direct`
+(`RenameNoReplace`).
+
+Se a permissão de Automação for negada (`-1743`), habilite em
+**Ajustes do Sistema > Privacidade e Segurança > Automação > \<Terminal\> > Finder**
+ou defina `trash.macos_method = "native"`. No modo `"auto"`, o Bearm faz
+fallback para `NSFileManager.trashItemAtURL` (`purego`) e depois `direct`.
+
+Após restaurar um arquivo diretamente pelo **Colocar de Volta** do Finder,
+execute `bearm doctor --reconcile` para atualizar o diário do Bearm.
 
 ## Procedimento manual para incidentes
 

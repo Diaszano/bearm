@@ -105,7 +105,7 @@ Outras ferramentas de lixeira costumam exigir interpretadores pesados (como Pyth
 | **macOS** | `arm64` (Apple Silicon) | Go 1.27.3+ | Suporte Total (Lixeira do Sistema) |
 
 > [!NOTE]
-> O Windows não é suportado. No macOS, metadados de **Colocar de Volta** do Finder não são garantidos; utilize o comando `bearm restore` como autoridade de recuperação.
+> O Windows não é suportado. No macOS, `trash.macos_method = "auto"` (padrão) ativa **Colocar de Volta** no Finder via JXA em lote em sessões gráficas Aqua, com fallback para `native` (`purego`) e `direct`; execute `bearm doctor --reconcile` após restaurar pelo Finder.
 
 ---
 
@@ -358,6 +358,7 @@ compatibility_profile = "auto" # "auto", "gnu", "bsd" ou "posix"
 [trash]
 per_mount = true              # Linux: usa lixeira no mesmo filesystem quando disponível
 custom_path = ""              # Caminho absoluto opcional para lixeira personalizada
+macos_method = "auto"         # macOS: "auto", "finder", "native" ou "direct"
 
 [safety]
 preserve_root = true          # Exige preservação rígida da raiz
@@ -370,6 +371,9 @@ inspect_descendants = false   # Inspeciona itens filhos em diretórios recursivo
 
 [restore]
 collision_policy = "fail"     # "fail" ou "rename"; overwrite é reservado
+
+[logging]
+level = "error"               # "error" ou "debug"
 ```
 
 ### Principais Variáveis de Ambiente:
@@ -382,6 +386,8 @@ collision_policy = "fail"     # "fail" ou "rename"; overwrite é reservado
 | `BEARM_STATE_HOME` | Caminho absoluto para o diretório de estado e diário |
 | `BEARM_DATA_HOME`  | Caminho absoluto para o diretório de dados |
 | `BEARM_TRASH`      | Caminho absoluto para raiz personalizada de lixeira |
+| `BEARM_MACOS_TRASH_METHOD` | Método no macOS (`auto`, `finder`, `native`, `direct`) |
+| `BEARM_LOG`        | Nível de diagnóstico local (`error`, `debug`) |
 
 Consulte o [Guia de Configuração](docs/configuration.pt-BR.md) para todos os detalhes técnicos.
 

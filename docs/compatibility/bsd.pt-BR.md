@@ -7,15 +7,16 @@ O perfil BSD é selecionado automaticamente no macOS ou explicitamente com
 
 | Opção | Comportamento |
 | --- | --- |
-| `-f`, `--force` | Ignora operandos ausentes e desativa a interação anterior |
-| `-i`, `--interactive=always` | Pergunta para cada alvo lógico |
-| `-I`, `--interactive=once` | Pergunta uma vez para solicitações recursivas ou grandes |
-| `-r`, `-R`, `--recursive` | Permite remover diretórios |
-| `-d`, `--dir`, `--directory` | Permite remover diretórios vazios |
-| `-v`, `--verbose` | Exibe remoções lógicas bem-sucedidas |
+| `-f` | Ignora operandos ausentes e desativa a interação anterior |
+| `-i` | Pergunta para cada alvo lógico |
+| `-I` | Pergunta uma vez para solicitações recursivas ou grandes |
+| `-r`, `-R` | Permite remover diretórios |
+| `-d` | Permite remover diretórios vazios |
+| `-v` | Exibe remoções lógicas bem-sucedidas |
 | `--` | Encerra o parsing de opções |
 
-Opções curtas combinadas são aceitas.
+Opções curtas combinadas são aceitas. Perfis BSD e POSIX estritos rejeitam
+opções longas GNU como `--force` e `--recursive`.
 
 ## Ordem das opções
 
@@ -52,8 +53,11 @@ O Bearm sempre recusa `/`, `.`, `..`, equivalentes lexicais, raízes ativas da
 lixeira e suas próprias raízes de configuração, estado e dados. Um operando
 que seja link simbólico é movido como link; seu destino nunca é removido.
 
-Os metadados **Colocar de Volta** do Finder não são preservados. O diário e
-`bearm restore` são a referência oficial para recuperação.
+No macOS, `trash.macos_method = "auto"` (padrão) ou `"finder"` ativa os
+metadados **Colocar de Volta** do Finder via JXA em lote dentro de uma sessão
+gráfica Aqua, com fallback automático para `native` (`NSFileManager.trashItemAtURL`
+via `purego`) e `direct`. Links simbólicos usam sempre `direct`. Após
+restaurar pelo Finder, execute `bearm doctor --reconcile`.
 
 ## Host dos testes diferenciais
 

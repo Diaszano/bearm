@@ -88,6 +88,11 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 	}
 	resolvedByDevice := make(map[uint64]domain.Destination)
 
+	batcher, canBatch := e.backend.(domain.BatchTrashBackend)
+	if canBatch && plan.Request.Options.Interactive != domain.InteractiveAlways {
+		return e.executeBatch(ctx, plan, batcher, result, retainAncestors, retainedAncestors, resolvedByDevice)
+	}
+
 	records := make([]domain.TrashRecord, 0, len(plan.Targets))
 	for _, target := range plan.Targets {
 		if err := ctx.Err(); err != nil {
@@ -172,6 +177,144 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 		if plan.Request.Options.Verbose {
 			writeVerbose(e.verbose, plan.Request.Profile, target)
 		}
+	}
+
+	if len(records) > 0 {
+		if err := e.journal.Append(context.WithoutCancel(ctx), records); err != nil {
+			result.Items = append(result.Items, domain.ItemResult{
+				Status: domain.ItemFailed,
+				Err:    fmt.Errorf("append operation journal: %w", err),
+			})
+		}
+	}
+
+	return result
+}
+
+func (e *Executor) executeBatch(
+	ctx context.Context,
+	plan domain.RemovalPlan,
+	batcher domain.BatchTrashBackend,
+	result domain.RemovalResult,
+	retainAncestors func(string),
+	retainedAncestors map[string]struct{},
+	resolvedByDevice map[uint64]domain.Destination,
+) domain.RemovalResult {
+	type pendingSlot struct {
+		target   domain.PlannedTarget
+		itemIdx  int
+		batchIdx int
+	}
+
+	result.Items = make([]domain.ItemResult, 0, len(plan.Targets))
+	validItems := make([]domain.BatchMoveItem, 0, len(plan.Targets))
+	slots := make([]pendingSlot, 0, len(plan.Targets))
+
+	for _, target := range plan.Targets {
+		if err := ctx.Err(); err != nil {
+			result.Items = append(result.Items, domain.ItemResult{
+				Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
+			})
+			break
+		}
+		if target.Kind == domain.TargetDir {
+			if _, keep := retainedAncestors[target.AbsolutePath]; keep {
+				continue
+			}
+		}
+		if err := e.policy.Check(target.AbsolutePath); err != nil {
+			retainAncestors(target.AbsolutePath)
+			result.Items = append(result.Items, domain.ItemResult{
+				Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
+			})
+			continue
+		}
+
+		destination, cached := resolvedByDevice[target.DeviceID]
+		if !cached || target.DeviceID == 0 {
+			var err error
+			destination, err = e.backend.Resolve(ctx, target)
+			if err != nil {
+				retainAncestors(target.AbsolutePath)
+				result.Items = append(result.Items, domain.ItemResult{
+					Path: target.InputPath, HasPath: true, Status: domain.ItemFailed, Err: err,
+				})
+				continue
+			}
+			if target.DeviceID != 0 {
+				resolvedByDevice[target.DeviceID] = destination
+			}
+		}
+		if pathutil.IsEqualOrDescendant(target.AbsolutePath, destination.Root) {
+			retainAncestors(target.AbsolutePath)
+			result.Items = append(result.Items, domain.ItemResult{
+				Path:    target.InputPath,
+				HasPath: true,
+				Status:  domain.ItemFailed,
+				Err:     errors.New("target is inside Bearm-managed trash"),
+			})
+			continue
+		}
+
+		itemIdx := len(result.Items)
+		result.Items = append(result.Items, domain.ItemResult{
+			Path: target.InputPath, HasPath: true,
+		})
+		slots = append(slots, pendingSlot{
+			target:   target,
+			itemIdx:  itemIdx,
+			batchIdx: len(validItems),
+		})
+		validItems = append(validItems, domain.BatchMoveItem{
+			Target:      target,
+			Destination: destination,
+		})
+	}
+
+	if len(validItems) == 0 {
+		return result
+	}
+
+	outcomes := batcher.MoveBatch(ctx, validItems, plan.ID)
+	records := make([]domain.TrashRecord, 0, len(validItems))
+	forceSkipped := make(map[int]struct{})
+
+	for _, slot := range slots {
+		var outcome domain.BatchItemOutcome
+		if slot.batchIdx < len(outcomes) {
+			outcome = outcomes[slot.batchIdx]
+		} else {
+			outcome = domain.BatchItemOutcome{Err: errors.New("batch backend returned fewer outcomes than items")}
+		}
+		if outcome.Err != nil {
+			if os.IsNotExist(outcome.Err) && plan.Request.Options.Force {
+				forceSkipped[slot.itemIdx] = struct{}{}
+				continue
+			}
+			retainAncestors(slot.target.AbsolutePath)
+			result.Items[slot.itemIdx].Status = domain.ItemFailed
+			result.Items[slot.itemIdx].Err = outcome.Err
+			continue
+		}
+
+		recordCopy := outcome.Record
+		result.Items[slot.itemIdx].Status = domain.ItemTrashed
+		result.Items[slot.itemIdx].Record = &recordCopy
+		records = append(records, outcome.Record)
+		if plan.Request.Options.Verbose {
+			writeVerbose(e.verbose, plan.Request.Profile, slot.target)
+		}
+	}
+
+	if len(forceSkipped) > 0 {
+		filtered := make([]domain.ItemResult, 0, len(result.Items)-len(forceSkipped))
+		for i, item := range result.Items {
+			if _, skip := forceSkipped[i]; skip {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		result.Items = filtered
 	}
 
 	if len(records) > 0 {

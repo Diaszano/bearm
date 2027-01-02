@@ -3,6 +3,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -15,10 +16,18 @@ import (
 
 func newPlatformBackend(home string, dirs platform.Dirs, settings config.Config) domain.TrashBackend {
 	_ = dirs
-	_ = settings
-	return darwintrash.NewBackend(
+	opts := darwintrash.Options{
+		Method: settings.Trash.MacOSMethod,
+	}
+	if settings.Logging.Level == "debug" {
+		opts.DebugLog = func(msg string) {
+			_, _ = fmt.Fprintf(os.Stderr, "bearm: debug: %s\n", msg)
+		}
+	}
+	return darwintrash.NewBackendWithOptions(
 		darwintrash.NewRootResolver(home, os.Getuid()),
 		time.Now,
 		pathutil.NewID,
+		opts,
 	)
 }

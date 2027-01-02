@@ -85,9 +85,12 @@ backend, ID do dispositivo e estado. Nunca armazena conteúdo dos arquivos.
 
 O Bearm não protege contra uma conta ou processo capaz de alterar o binário,
 suas dependências, diretório de estado ou pastas da lixeira por fora do Bearm.
-Não apaga conteúdo de forma segura, não preserva os metadados **Colocar de
-Volta** do Finder e não oferece garantia de backup. A lixeira facilita a
-recuperação, mas não substitui um backup.
+Não apaga conteúdo de forma segura e não oferece garantia de backup. No macOS,
+metadados **Colocar de Volta** do Finder são gravados via JXA com argumentos em
+`argv` quando `trash.macos_method` usa o Finder em uma sessão gráfica Aqua;
+links simbólicos usam sempre `direct` (`RenameNoReplace`) e nunca
+desreferenciam destinos. A lixeira facilita a recuperação, mas não substitui um
+backup.
 
 ## Relato de vulnerabilidade
 

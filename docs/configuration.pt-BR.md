@@ -30,6 +30,7 @@ compatibility_profile = "auto"
 [trash]
 per_mount = true
 custom_path = ""
+macos_method = "auto"
 
 [safety]
 preserve_root = true
@@ -57,6 +58,12 @@ Campos desconhecidos são rejeitados.
 - `custom_path`: raiz absoluta personalizada. Vazio seleciona o backend da
   plataforma. Movimentações entre sistemas de arquivos falham sem copiar ou
   excluir a origem.
+- `macos_method`: modo de integração da lixeira no macOS (`"auto"`, `"finder"`,
+  `"native"` ou `"direct"`). O padrão `"auto"` usa Finder via JXA em lote
+  dentro de uma sessão gráfica Aqua sem root/SSH (registrando metadados nativos
+  **Colocar de Volta**), com fallback para `NSFileManager.trashItemAtURL` via
+  `purego` (`"native"`) e depois `RenameNoReplace` (`"direct"`). Links
+  simbólicos vão sempre para `"direct"` para nunca desreferenciar o destino.
 
 No macOS, a lixeira do sistema no volume do usuário ou no volume de destino é
 sempre selecionada; `per_mount` se aplica ao backend Linux.
@@ -111,6 +118,7 @@ erro padrão e nunca envia telemetria.
 | `BEARM_COMPAT` | Perfil de compatibilidade |
 | `BEARM_TRASH` | Raiz absoluta da lixeira personalizada |
 | `BEARM_TRASH_PER_MOUNT` | Roteamento Linux por montagem (booleano) |
+| `BEARM_MACOS_TRASH_METHOD` | Método no macOS: `auto`, `finder`, `native` ou `direct` |
 | `BEARM_LOG` | `error` ou `debug` |
 | `BEARM_CONFIG_HOME` | Raiz absoluta da configuração |
 | `BEARM_STATE_HOME` | Raiz absoluta do diário/estado |
