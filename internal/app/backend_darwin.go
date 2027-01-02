@@ -16,8 +16,12 @@ import (
 
 func newPlatformBackend(home string, dirs platform.Dirs, settings config.Config) domain.TrashBackend {
 	_ = dirs
+	method := settings.Trash.MacOSMethod
+	if method == "" {
+		method = darwintrash.MethodAuto
+	}
 	opts := darwintrash.Options{
-		Method: settings.Trash.MacOSMethod,
+		Method: method,
 	}
 	if settings.Logging.Level == "debug" {
 		opts.DebugLog = func(msg string) {

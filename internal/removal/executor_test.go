@@ -674,3 +674,48 @@ func TestExecutorUsesBatchTrashBackendWhenNonInteractive(t *testing.T) {
 		t.Fatalf("moved = %#v, journal = %#v", interactiveBackend.Moved, interactiveJournal.Records)
 	}
 }
+
+func TestExecutorSkipsBatchWhenTargetsHaveParentChildRelationship(t *testing.T) {
+	t.Parallel()
+
+	policy, _ := safety.NewPolicy(safety.Config{})
+	backend := &mockBatchBackend{}
+	backend.FailForPath = "/work/dir/child"
+	journal := &testutil.Journal{}
+	executor := removal.NewExecutor(
+		backend,
+		journal,
+		policy,
+		removal.NewPrompter(strings.NewReader(""), &bytes.Buffer{}, nil),
+		nil,
+	)
+
+	plan := domain.RemovalPlan{
+		ID: "op-nested",
+		Request: domain.RemoveRequest{
+			Profile: domain.ProfileGNU,
+			Options: domain.RemoveOptions{
+				Recursive:   true,
+				Interactive: domain.InteractiveNever,
+			},
+		},
+		Targets: []domain.PlannedTarget{
+			{InputPath: "dir/child", AbsolutePath: "/work/dir/child", Kind: domain.TargetFile, DeviceID: 1},
+			{InputPath: "dir", AbsolutePath: "/work/dir", Kind: domain.TargetDir, DeviceID: 1},
+		},
+	}
+
+	result := executor.Execute(context.Background(), plan)
+	if !result.HasFailures() {
+		t.Fatal("HasFailures() = false, want true")
+	}
+	if backend.batchCalls != 0 {
+		t.Fatalf("batchCalls = %d, want 0 (nested targets must run sequentially)", backend.batchCalls)
+	}
+	if len(backend.Moved) != 0 {
+		t.Fatalf("Moved = %#v, want empty (parent dir must be retained after child failure)", backend.Moved)
+	}
+	if len(journal.Records) != 0 {
+		t.Fatalf("journal records = %d, want 0", len(journal.Records))
+	}
+}

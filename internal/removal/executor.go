@@ -89,7 +89,7 @@ func (e *Executor) Execute(ctx context.Context, plan domain.RemovalPlan) domain.
 	resolvedByDevice := make(map[uint64]domain.Destination)
 
 	batcher, canBatch := e.backend.(domain.BatchTrashBackend)
-	if canBatch && plan.Request.Options.Interactive != domain.InteractiveAlways {
+	if canBatch && plan.Request.Options.Interactive != domain.InteractiveAlways && !hasNestedTargets(plan.Targets) {
 		return e.executeBatch(ctx, plan, batcher, result, retainAncestors, retainedAncestors, resolvedByDevice)
 	}
 
@@ -327,6 +327,26 @@ func (e *Executor) executeBatch(
 	}
 
 	return result
+}
+
+func hasNestedTargets(targets []domain.PlannedTarget) bool {
+	var dirs []string
+	for _, target := range targets {
+		if target.Kind == domain.TargetDir {
+			dirs = append(dirs, target.AbsolutePath)
+		}
+	}
+	if len(dirs) == 0 {
+		return false
+	}
+	for _, target := range targets {
+		for _, dir := range dirs {
+			if target.AbsolutePath != dir && pathutil.IsEqualOrDescendant(target.AbsolutePath, dir) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func writeVerbose(w io.Writer, profile domain.CompatibilityProfile, target domain.PlannedTarget) {

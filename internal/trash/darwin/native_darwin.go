@@ -97,8 +97,8 @@ func MoveViaNativeTrash(ctx context.Context, absPath string) (string, error) {
 		fm,
 		selTrashItemAtURL,
 		srcURL,
-		uintptr(unsafe.Pointer(&resultingURL)),
-		uintptr(unsafe.Pointer(&nsErr)),
+		&resultingURL,
+		&nsErr,
 	)
 	if !ok {
 		if nsErr != 0 {
